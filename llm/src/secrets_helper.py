@@ -8,12 +8,26 @@ def get_secret(name: str, default: Optional[str] = None) -> Optional[str]:
     """Read a secret from Google Colab userdata first, then environment variables."""
     try:
         from google.colab import userdata  # type: ignore
+    except ImportError:
+        userdata = None
 
-        val = userdata.get(name)
-        if val is not None and str(val).strip():
-            return str(val).strip()
-    except Exception:
-        pass
+    if userdata is not None:
+        try:
+            val = userdata.get(name)
+            if val is not None and str(val).strip():
+                return str(val).strip()
+        except Exception as exc:
+            exc_name = type(exc).__name__
+            if "NotebookAccessError" in exc_name:
+                print(
+                    f"[secrets] ⚠️ 密钥 '{name}' 未开启当前笔记本的访问权限："
+                    "请在 Colab 左侧「🔑 Secrets」面板中打开该密钥右侧的开关，然后重新运行。",
+                    flush=True,
+                )
+            elif "SecretNotFoundError" in exc_name:
+                print(f"[secrets] 提示: Colab Secrets 中未找到 '{name}'。", flush=True)
+            else:
+                print(f"[secrets] 读取 Colab Secret '{name}' 失败 ({exc_name}): {exc}", flush=True)
 
     env_val = os.environ.get(name)
     if env_val is not None and env_val.strip():
