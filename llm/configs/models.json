@@ -19,7 +19,6 @@
       "model_url": "https://huggingface.co/metazero/Inkling-2-Mini-pi-adapted-GSQ-RCO-GGUF/resolve/main/Inkling-2-Mini-pi-adapted-GSQ-RCO-IQ3_XXS.gguf",
       "mmproj_url": "https://huggingface.co/metazero/Inkling-2-Mini-pi-adapted-GSQ-RCO-GGUF/resolve/main/mmproj-Inkling-2-Mini-BF16.gguf",
       "ctx_size": 128768,
-      "n_cpu_moe": 3,
       "temp": 1.0,
       "top_p": 0.95,
       "top_k": 20,

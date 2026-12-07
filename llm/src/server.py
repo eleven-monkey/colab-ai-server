@@ -29,8 +29,7 @@ def merge_model_params(models_cfg: dict, model_name: Optional[str], overrides: O
                 merged[k] = v
     if overrides:
         for k, v in overrides.items():
-            if v is not None:
-                merged[k] = v
+            merged[k] = v
     return merged
 
 
