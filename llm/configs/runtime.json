@@ -1,0 +1,16 @@
+{
+  "llama_cpp": {
+    "llama_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12822/llama-b12822-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "cudart_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12822/cudart-llama-b12822-bin-ubuntu-cuda-12.8-x64.tar.gz"
+  },
+  "storage": {
+    "local_models_dir": "/content/models",
+    "drive_models_dir": "/content/drive/MyDrive/ai-colab-cache/models",
+    "runtime_dir": "/content/runtime"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8188,
+    "startup_timeout": 180
+  }
+}

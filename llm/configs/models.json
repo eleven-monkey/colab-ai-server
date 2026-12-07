@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "ngl": 99,
+    "ctx_size": 32768,
+    "flash_attn": "on",
+    "parallel": 1,
+    "cache_type_k": "q8_0",
+    "cache_type_v": "q8_0",
+    "temp": 0.7,
+    "top_p": 0.9,
+    "top_k": 40,
+    "n_cpu_moe": null,
+    "chat_template_kwargs": null,
+    "extra_args": ["--jinja"]
+  },
+  "models": {
+    "Inkling-2-Mini-pi-adapted-GSQ-RCO-IQ3_XXS": {
+      "description": "多模态小模型 (IQ3_XXS)，适合 16GB T4 显存 + 128K 上下文",
+      "model_url": "https://huggingface.co/metazero/Inkling-2-Mini-pi-adapted-GSQ-RCO-GGUF/resolve/main/Inkling-2-Mini-pi-adapted-GSQ-RCO-IQ3_XXS.gguf",
+      "mmproj_url": "https://huggingface.co/metazero/Inkling-2-Mini-pi-adapted-GSQ-RCO-GGUF/resolve/main/mmproj-Inkling-2-Mini-BF16.gguf",
+      "ctx_size": 128768,
+      "n_cpu_moe": 3,
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "chat_template_kwargs": {
+        "reasoning_effort": "medium"
+      }
+    },
+    "DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-Q4_K_M": {
+      "description": "DeepSeek-V4.1-Flash 蒸馏 Qwen-9B (Q4_K_M) + 多模态投影",
+      "model_url": "https://huggingface.co/Jackrong/DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-GGUF/resolve/main/DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-Q4_K_M.gguf",
+      "mmproj_url": "https://huggingface.co/Jackrong/DeepSeek-V4.1-Flash-1017-Distill-Qwen-9B-GGUF/resolve/main/mmproj-F16.gguf",
+      "ctx_size": 32768
+    },
+    "Qwen3.5-4B-3D-Coder-Q3_K_M": {
+      "description": "Qwen3.5-4B-3D-Coder (Q3_K_M) + 多模态投影",
+      "model_url": "https://huggingface.co/prithivMLmods/Qwen3.5-4B-3D-Coder-GGUF/resolve/main/Qwen3.5-4B-3D-Coder.Q3_K_M.gguf",
+      "mmproj_url": "https://huggingface.co/prithivMLmods/Qwen3.5-4B-3D-Coder-GGUF/resolve/main/Qwen3.5-4B-3D-Coder.mmproj-bf16.gguf",
+      "ctx_size": 32768
+    }
+  }
+}

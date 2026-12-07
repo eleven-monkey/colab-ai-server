@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+models/
+runtime/
+cloudflared
+*.log
+*.gguf
+*.tar.gz
+.env
