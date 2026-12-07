@@ -1,5 +1,6 @@
 """Interactive ipywidgets configuration panel and main-thread Colab launcher."""
 
+import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -23,6 +24,13 @@ CUSTOM_OPTION = "自定义 URL (Custom)"
 
 def _print_flush(msg: str) -> None:
     print(msg, flush=True)
+
+
+def get_selection_file(runtime_cfg: Optional[dict] = None) -> Path:
+    """Return path to the persisted UI selection JSON outside the git repo."""
+    cfg = runtime_cfg or load_runtime_config()
+    runtime_dir = Path(cfg.get("storage", {}).get("runtime_dir", "/content/runtime"))
+    return runtime_dir / "selected_run.json"
 
 
 def render_config_ui() -> Dict[str, Any]:
@@ -99,6 +107,29 @@ def render_config_ui() -> Dict[str, Any]:
         "selected_model": model_names[0],
     }
 
+    selection_path = get_selection_file(runtime_cfg)
+
+    def _save_selection() -> None:
+        choice = model_dropdown.value
+        moe_raw = moe_input.value.strip()
+        payload = {
+            "model_name": choice,
+            "is_custom": choice == CUSTOM_OPTION,
+            "custom_model_url": custom_model_url.value.strip(),
+            "custom_mmproj_url": custom_mmproj_url.value.strip(),
+            "ctx_size": int(ctx_input.value),
+            "n_cpu_moe": int(moe_raw) if moe_raw else None,
+            "port": int(port_input.value),
+            "use_google_drive": bool(drive_checkbox.value),
+            "cf_domain_override": cf_domain_override.value.strip(),
+        }
+        selection_path.parent.mkdir(parents=True, exist_ok=True)
+        selection_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        sync_html.value = (
+            f"<span style='color:green'>✔ 已同步并保存配置: <b>{choice}</b></span> "
+            f"<code>{selection_path}</code>"
+        )
+
     def _sync_fields_from_selection(*_args) -> None:
         choice = model_dropdown.value
         ui_state["selected_model"] = choice
@@ -117,9 +148,14 @@ def render_config_ui() -> Dict[str, Any]:
             has_mmproj = "是" if models_dict[choice].get("mmproj_url") else "否"
             desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
 
-        sync_html.value = f"<span style='color:green'>✔ 已同步到 Python: <b>{choice}</b></span>"
+        _save_selection()
+
+    def _on_param_change(*_args) -> None:
+        _save_selection()
 
     model_dropdown.observe(_sync_fields_from_selection, names="value")
+    for w in (custom_model_url, custom_mmproj_url, ctx_input, moe_input, port_input, drive_checkbox, cf_domain_override):
+        w.observe(_on_param_change, names="value")
     _sync_fields_from_selection()
 
     panel = widgets.VBox(
@@ -163,22 +199,44 @@ def start_from_ui(
     default_host = runtime_cfg.get("server", {}).get("host", "127.0.0.1")
     startup_timeout = int(runtime_cfg.get("server", {}).get("startup_timeout", 180))
 
+    selection_path = get_selection_file(runtime_cfg)
+    saved_cfg: Optional[dict] = None
+    if selection_path.exists():
+        try:
+            saved_cfg = json.loads(selection_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            _print_flush(f"[ui] 读取已保存配置失败，将回退到内存状态: {exc}")
+
     model_keys = list(models_cfg.get("models", {}).keys())
     if model_index is not None and model_index >= 0:
         if model_index >= len(model_keys):
             raise ValueError(f"MODEL_INDEX={model_index} 超出范围（0~{len(model_keys) - 1}）。")
         model_name = model_keys[model_index]
 
+    token_val = (ui_state["cf_token_override"].value.strip() or None) if ui_state else None
+
     if model_name is not None:
         choice = model_name
         is_custom = False
         overrides: Dict[str, Any] = {}
-        use_drive = bool(ui_state["drive_checkbox"].value) if ui_state else False
-        port = int(ui_state["port_input"].value) if ui_state else int(runtime_cfg.get("server", {}).get("port", 8188))
-        token_val = (ui_state["cf_token_override"].value.strip() or None) if ui_state else None
-        domain_val = (ui_state["cf_domain_override"].value.strip() or None) if ui_state else None
+        use_drive = bool(saved_cfg.get("use_google_drive", False)) if saved_cfg else (bool(ui_state["drive_checkbox"].value) if ui_state else False)
+        port = int(saved_cfg.get("port", 8188)) if saved_cfg else (int(ui_state["port_input"].value) if ui_state else int(runtime_cfg.get("server", {}).get("port", 8188)))
+        domain_val = ((saved_cfg.get("cf_domain_override") or "").strip() or None) if saved_cfg else ((ui_state["cf_domain_override"].value.strip() or None) if ui_state else None)
         custom_m_url = ""
         custom_mm_url = ""
+    elif saved_cfg is not None:
+        _print_flush(f"[ui] 已加载配置文件: {selection_path}")
+        choice = saved_cfg["model_name"]
+        is_custom = bool(saved_cfg.get("is_custom", choice == CUSTOM_OPTION))
+        overrides = {
+            "ctx_size": int(saved_cfg.get("ctx_size", 32768)),
+            "n_cpu_moe": saved_cfg.get("n_cpu_moe"),
+        }
+        use_drive = bool(saved_cfg.get("use_google_drive", False))
+        port = int(saved_cfg.get("port", 8188))
+        domain_val = (saved_cfg.get("cf_domain_override") or "").strip() or None
+        custom_m_url = (saved_cfg.get("custom_model_url") or "").strip()
+        custom_mm_url = (saved_cfg.get("custom_mmproj_url") or "").strip()
     elif ui_state is not None:
         choice = ui_state["model_dropdown"].value or ui_state.get("selected_model")
         is_custom = choice == CUSTOM_OPTION
@@ -189,12 +247,11 @@ def start_from_ui(
         }
         use_drive = bool(ui_state["drive_checkbox"].value)
         port = int(ui_state["port_input"].value)
-        token_val = ui_state["cf_token_override"].value.strip() or None
         domain_val = ui_state["cf_domain_override"].value.strip() or None
         custom_m_url = ui_state["custom_model_url"].value.strip()
         custom_mm_url = ui_state["custom_mmproj_url"].value.strip()
     else:
-        raise ValueError("请先运行第 3 单元格生成 ui_state，或直接传入 model_name 参数。")
+        raise ValueError("请先运行第 3 单元格生成配置，或直接传入 model_name / MODEL_INDEX。")
 
     params = merge_model_params(models_cfg, None if is_custom else choice, overrides=overrides)
 
