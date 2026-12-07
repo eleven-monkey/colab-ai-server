@@ -144,6 +144,7 @@ def start_from_ui(
     runtime_info: Dict[str, Any],
     ui_state: Optional[Dict[str, Any]] = None,
     model_name: Optional[str] = None,
+    model_index: Optional[int] = None,
 ) -> None:
     """Run download, llama-server, and Cloudflare tunnel on the main cell thread."""
     runtime_cfg = load_runtime_config()
@@ -151,18 +152,24 @@ def start_from_ui(
     default_host = runtime_cfg.get("server", {}).get("host", "127.0.0.1")
     startup_timeout = int(runtime_cfg.get("server", {}).get("startup_timeout", 180))
 
+    model_keys = list(models_cfg.get("models", {}).keys())
+    if model_index is not None and model_index >= 0:
+        if model_index >= len(model_keys):
+            raise ValueError(f"MODEL_INDEX={model_index} 超出范围（0~{len(model_keys) - 1}）。")
+        model_name = model_keys[model_index]
+
     if model_name is not None:
         choice = model_name
         is_custom = False
         overrides: Dict[str, Any] = {}
-        use_drive = False
-        port = int(runtime_cfg.get("server", {}).get("port", 8188))
-        token_val = None
-        domain_val = None
+        use_drive = bool(ui_state["drive_checkbox"].value) if ui_state else False
+        port = int(ui_state["port_input"].value) if ui_state else int(runtime_cfg.get("server", {}).get("port", 8188))
+        token_val = (ui_state["cf_token_override"].value.strip() or None) if ui_state else None
+        domain_val = (ui_state["cf_domain_override"].value.strip() or None) if ui_state else None
         custom_m_url = ""
         custom_mm_url = ""
     elif ui_state is not None:
-        choice = ui_state["model_dropdown"].value
+        choice = ui_state["model_dropdown"].value or ui_state.get("selected_model")
         is_custom = choice == CUSTOM_OPTION
         moe_raw = ui_state["moe_input"].value.strip()
         overrides = {
