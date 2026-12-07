@@ -83,7 +83,10 @@ def render_config_ui() -> Dict[str, Any]:
         layout=widgets.Layout(width="95%"),
     )
 
+    sync_html = widgets.HTML(value="")
+
     ui_state: Dict[str, Any] = {
+        "model_names": model_names,
         "model_dropdown": model_dropdown,
         "custom_model_url": custom_model_url,
         "custom_mmproj_url": custom_mmproj_url,
@@ -93,10 +96,12 @@ def render_config_ui() -> Dict[str, Any]:
         "drive_checkbox": drive_checkbox,
         "cf_token_override": cf_token_override,
         "cf_domain_override": cf_domain_override,
+        "selected_model": model_names[0],
     }
 
     def _sync_fields_from_selection(*_args) -> None:
         choice = model_dropdown.value
+        ui_state["selected_model"] = choice
         is_custom = choice == CUSTOM_OPTION
         custom_box.layout.display = "flex" if is_custom else "none"
 
@@ -112,6 +117,8 @@ def render_config_ui() -> Dict[str, Any]:
             has_mmproj = "是" if models_dict[choice].get("mmproj_url") else "否"
             desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
 
+        sync_html.value = f"<span style='color:green'>✔ 已同步到 Python: <b>{choice}</b></span>"
+
     model_dropdown.observe(_sync_fields_from_selection, names="value")
     _sync_fields_from_selection()
 
@@ -119,6 +126,7 @@ def render_config_ui() -> Dict[str, Any]:
         [
             widgets.HTML("<h3>1) 选择模型与运行参数（选好后运行下一个单元格启动）</h3>"),
             model_dropdown,
+            sync_html,
             desc_html,
             custom_box,
             widgets.HBox([ctx_input, moe_input, port_input]),
@@ -137,6 +145,9 @@ def render_config_ui() -> Dict[str, Any]:
 
     clear_output(wait=True)
     display(panel)
+    print("可用模型编号（若 Colab 控件未同步，可在第 4 单元格填 MODEL_INDEX）：")
+    for idx, name in enumerate(model_names):
+        print(f"  [{idx}] {name}")
     return ui_state
 
 
