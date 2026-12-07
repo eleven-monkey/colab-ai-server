@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import ipywidgets as widgets
-from IPython.display import display
+from IPython.display import clear_output, display
 
 from .downloader import download_model_assets, resolve_models_dir
 from .runtime import load_runtime_config
@@ -128,6 +128,14 @@ def render_config_ui() -> Dict[str, Any]:
             cf_domain_override,
         ]
     )
+    try:
+        from google.colab import output as colab_output  # type: ignore
+
+        colab_output.enable_custom_widget_manager()
+    except Exception:
+        pass
+
+    clear_output(wait=False)
     display(panel)
     return ui_state
 
