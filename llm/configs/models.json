@@ -39,13 +39,13 @@
       "ctx_size": 32768
     },
     "Qwen4-35B-A3B-UD-IQ3_XXS": {
-      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 分片) + 多模态；已针对 Colab T4 16GB 显存启用 mmap/lazy 与 engram CPU 卸载",
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 分片) + 多模态；64K 上下文 + -cmoe + 6GB GPU 热点专家缓存 (--moe-cache-mib 6144)",
       "model_url": [
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
       ],
       "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
-      "ctx_size": 32768,
+      "ctx_size": 65536,
       "temp": 0.7,
       "top_p": 0.9,
       "top_k": 20,
@@ -58,7 +58,10 @@
         "-ot",
         "per_layer_token_embd=CPU",
         "--cache-ram",
-        "0"
+        "0",
+        "-cmoe",
+        "--moe-cache-mib",
+        "6144"
       ]
     }
   }
