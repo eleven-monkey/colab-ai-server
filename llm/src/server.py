@@ -6,7 +6,9 @@ import socket
 import subprocess
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
+
+LogFn = Callable[[str], None]
 
 
 def load_models_config(config_path: Optional[Path] = None) -> dict:
@@ -93,8 +95,9 @@ def start_llama_server(
     port: int = 8188,
     timeout: int = 180,
     log_path: Path = Path("llama_server.log"),
+    log: LogFn = print,
 ) -> subprocess.Popen:
-    """Start llama-server in the background and wait until it accepts connections."""
+    """Start llama-server in the background and stream logs until it accepts connections."""
     if log_path.exists():
         log_path.unlink()
 
@@ -102,7 +105,7 @@ def start_llama_server(
     if ld_library_path:
         env["LD_LIBRARY_PATH"] = ld_library_path
 
-    print("[server] 启动命令:", " ".join(cmd))
+    log("[server] 启动命令: " + " ".join(cmd))
     log_file = open(log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
         cmd,
@@ -112,10 +115,22 @@ def start_llama_server(
         start_new_session=True,
     )
 
-    print(f"[server] 正在加载模型并监听 {host}:{port}（超时 {timeout}s）...")
+    log(f"[server] 正在加载模型并监听 {host}:{port}（超时 {timeout}s）...")
     ready = False
+    read_offset = 0
     for _ in range(timeout):
         time.sleep(1)
+
+        if log_path.exists():
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                f.seek(read_offset)
+                chunk = f.read()
+                read_offset = f.tell()
+            for line in chunk.splitlines():
+                text = line.strip()
+                if text:
+                    log(f"[llama] {text}")
+
         if proc.poll() is not None:
             break
 
@@ -138,5 +153,5 @@ def start_llama_server(
             tail = log_path.read_text(encoding="utf-8", errors="ignore")[-3000:]
         raise RuntimeError(f"llama-server 未能正常启动。日志尾部:\n{tail}")
 
-    print(f"[server] ✔ llama-server 已就绪，监听 {host}:{port}")
+    log(f"[server] ✔ llama-server 已就绪，监听 {host}:{port}")
     return proc

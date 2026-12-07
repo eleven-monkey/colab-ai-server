@@ -3,12 +3,15 @@
 import os
 import shutil
 import subprocess
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Callable, List, Optional, Union
 
 from .secrets_helper import get_hf_token
+
+LogFn = Callable[[str], None]
 
 
 def ensure_google_drive_mounted(mount_point: str = "/content/drive") -> bool:
@@ -46,23 +49,41 @@ def _filename_from_url(url: str, fallback: str = "model.gguf") -> str:
     return name if name else fallback
 
 
-def _download_single(url: str, dest_dir: Path, hf_token: Optional[str] = None) -> Path:
-    """Download a single file with resume support and optional HuggingFace auth header."""
+def _download_single(
+    url: str,
+    dest_dir: Path,
+    hf_token: Optional[str] = None,
+    log: LogFn = print,
+) -> Path:
+    """Download a single file with resume support and periodic progress logging."""
     filename = _filename_from_url(url)
     dest_path = dest_dir / filename
 
     if dest_path.exists() and dest_path.stat().st_size > 0:
-        print(f"[download] 已存在，检查/续传: {dest_path}")
+        log(f"[download] 已存在，检查/续传: {dest_path}")
     else:
-        print(f"[download] 开始下载: {url}")
-        print(f"[download] 保存路径: {dest_path}")
+        log(f"[download] 开始下载: {url}")
+        log(f"[download] 保存路径: {dest_path}")
 
     if shutil.which("wget"):
-        cmd = ["wget", "-c", "--show-progress"]
+        cmd = ["wget", "-c", "--progress=dot:giga"]
         if hf_token and "huggingface.co" in url:
             cmd.extend(["--header", f"Authorization: Bearer {hf_token}"])
         cmd.extend([url, "-O", str(dest_path)])
-        subprocess.run(cmd, check=True)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        assert proc.stdout is not None
+        last_log = 0.0
+        for line in iter(proc.stdout.readline, ""):
+            text = line.strip()
+            if not text:
+                continue
+            now = time.time()
+            if "%" in text or "saved" in text.lower() or "error" in text.lower() or now - last_log >= 3.0:
+                log(f"[wget] {text}")
+                last_log = now
+        ret = proc.wait()
+        if ret != 0:
+            raise RuntimeError(f"wget 下载失败 (exit={ret}): {url}")
     else:
         req = urllib.request.Request(url)
         if hf_token and "huggingface.co" in url:
@@ -73,6 +94,8 @@ def _download_single(url: str, dest_dir: Path, hf_token: Optional[str] = None) -
     if not dest_path.exists() or dest_path.stat().st_size == 0:
         raise RuntimeError(f"下载失败或文件为空: {url}")
 
+    size_mb = dest_path.stat().st_size / (1024 * 1024)
+    log(f"[download] ✔ 完成: {dest_path.name} ({size_mb:.1f} MB)")
     return dest_path.resolve()
 
 
@@ -80,6 +103,7 @@ def download_model_assets(
     model_url: Union[str, List[str]],
     mmproj_url: Optional[str],
     dest_dir: Path,
+    log: LogFn = print,
 ) -> dict:
     """Download model GGUF (single or sharded list) and optional mmproj file.
 
@@ -91,10 +115,10 @@ def download_model_assets(
     if not urls:
         raise ValueError("model_url 不能为空。")
 
-    downloaded_shards = [_download_single(u, dest_dir, hf_token=hf_token) for u in urls]
+    downloaded_shards = [_download_single(u, dest_dir, hf_token=hf_token, log=log) for u in urls]
     mmproj_path = None
     if mmproj_url and mmproj_url.strip():
-        mmproj_path = _download_single(mmproj_url.strip(), dest_dir, hf_token=hf_token)
+        mmproj_path = _download_single(mmproj_url.strip(), dest_dir, hf_token=hf_token, log=log)
 
     return {
         "model_path": downloaded_shards[0],

@@ -5,21 +5,22 @@ import re
 import subprocess
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from .secrets_helper import get_cloudflare_config
 
+LogFn = Callable[[str], None]
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
 TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
-def ensure_cloudflared(bin_path: Path = Path("cloudflared")) -> Path:
+def ensure_cloudflared(bin_path: Path = Path("cloudflared"), log: LogFn = print) -> Path:
     """Download cloudflared binary if not present."""
     if not bin_path.exists():
-        print("[tunnel] 正在下载 cloudflared...")
+        log("[tunnel] 正在下载 cloudflared...")
         urllib.request.urlretrieve(CLOUDFLARED_URL, bin_path)
         os.chmod(bin_path, 0o755)
-        print("[tunnel] cloudflared 准备就绪。")
+        log("[tunnel] cloudflared 准备就绪。")
     return bin_path
 
 
@@ -28,25 +29,26 @@ def start_tunnel(
     tunnel_token: Optional[str] = None,
     custom_domain: Optional[str] = None,
     bin_path: Path = Path("cloudflared"),
+    log: LogFn = print,
 ) -> subprocess.Popen:
     """Start Cloudflare Tunnel using Colab Secret/provided token or quick temporary tunnel."""
-    cf_bin = ensure_cloudflared(bin_path)
+    cf_bin = ensure_cloudflared(bin_path, log=log)
     secret_cfg = get_cloudflare_config()
 
     token = (tunnel_token if tunnel_token is not None else secret_cfg.get("tunnel_token", "")).strip()
     domain = (custom_domain if custom_domain is not None else secret_cfg.get("custom_domain", "")).strip()
 
     if token:
-        print("[tunnel] 使用已配置的 Cloudflare Tunnel Token 启动专属隧道...")
+        log("[tunnel] 使用已配置的 Cloudflare Tunnel Token 启动专属隧道...")
         cmd = [str(cf_bin), "tunnel", "--no-autoupdate", "run", "--token", token]
         if domain:
             base = domain.rstrip("/")
-            print("=" * 60)
-            print(f"API 基础地址: {base}")
-            print(f"OpenAI 兼容接口: {base}/v1")
-            print("=" * 60)
+            log("=" * 60)
+            log(f"API 基础地址: {base}")
+            log(f"OpenAI 兼容接口: {base}/v1")
+            log("=" * 60)
     else:
-        print("[tunnel] 未检测到 CF_TUNNEL_TOKEN，启动临时随机隧道 (trycloudflare.com)...")
+        log("[tunnel] 未检测到 CF_TUNNEL_TOKEN，启动临时随机隧道 (trycloudflare.com)...")
         cmd = [str(cf_bin), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
 
     return subprocess.Popen(

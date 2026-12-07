@@ -1,6 +1,7 @@
-"""Interactive ipywidgets launcher UI for Google Colab."""
+"""Interactive ipywidgets launcher UI for Google Colab with real-time logging."""
 
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -14,10 +15,11 @@ from .server import build_server_command, cleanup_processes, load_models_config,
 from .tunnel import TRYCLOUDFLARE_RE, start_tunnel
 
 CUSTOM_OPTION = "自定义 URL (Custom)"
+MAX_LOG_LINES = 250
 
 
 def render_launcher_ui(runtime_info: Optional[Dict[str, object]] = None) -> None:
-    """Render an interactive ipywidgets panel to select, download, and serve models."""
+    """Render an interactive ipywidgets panel with live log streaming."""
     runtime_cfg = load_runtime_config()
     models_cfg = load_models_config()
     if runtime_info is None:
@@ -33,6 +35,8 @@ def render_launcher_ui(runtime_info: Optional[Dict[str, object]] = None) -> None
     has_secret_token = bool(secret_cf.get("tunnel_token"))
 
     state = {"server_proc": None, "tunnel_proc": None}
+    log_lock = threading.Lock()
+    log_lines: deque = deque(maxlen=MAX_LOG_LINES)
 
     # --- Widgets ---
     model_dropdown = widgets.Dropdown(
@@ -83,7 +87,21 @@ def render_launcher_ui(runtime_info: Optional[Dict[str, object]] = None) -> None
 
     start_btn = widgets.Button(description="下载并启动服务", button_style="success", icon="play")
     stop_btn = widgets.Button(description="停止服务", button_style="danger", icon="stop", disabled=True)
-    output_area = widgets.Output(layout=widgets.Layout(border="1px solid #ddd", padding="8px", max_height="420px", overflow_y="auto"))
+    status_banner = widgets.HTML(value="<b>状态:</b> 空闲，等待启动。")
+    log_box = widgets.Textarea(
+        value="",
+        placeholder="点击「下载并启动服务」后，此处将实时显示下载、模型加载与隧道日志...",
+        disabled=True,
+        layout=widgets.Layout(width="98%", height="340px"),
+    )
+
+    def _log(msg: str) -> None:
+        with log_lock:
+            log_lines.append(msg)
+            log_box.value = "\n".join(log_lines)
+
+    def _set_status(html_text: str) -> None:
+        status_banner.value = f"<b>状态:</b> {html_text}"
 
     def _sync_fields_from_selection(*_args) -> None:
         choice = model_dropdown.value
@@ -116,79 +134,92 @@ def render_launcher_ui(runtime_info: Optional[Dict[str, object]] = None) -> None
         start_btn.disabled = False
 
     def _on_stop_clicked(_btn) -> None:
-        with output_area:
-            print("\n[ui] 正在停止服务...")
-            _stop_running()
-            print("[ui] 服务已停止。")
+        _log("[ui] 正在停止服务...")
+        _stop_running()
+        _set_status("已停止。")
+        _log("[ui] 服务已停止。")
 
     def _on_start_clicked(_btn) -> None:
         start_btn.disabled = True
         stop_btn.disabled = False
-        output_area.clear_output()
+        with log_lock:
+            log_lines.clear()
+            log_box.value = ""
+        _set_status("<span style='color:#0b66c3'>正在准备下载与启动...</span>")
 
         def _worker() -> None:
-            with output_area:
-                try:
-                    _stop_running()
-                    start_btn.disabled = True
-                    stop_btn.disabled = False
+            try:
+                _stop_running()
+                start_btn.disabled = True
+                stop_btn.disabled = False
 
-                    choice = model_dropdown.value
-                    is_custom = choice == CUSTOM_OPTION
+                choice = model_dropdown.value
+                is_custom = choice == CUSTOM_OPTION
 
-                    moe_raw = moe_input.value.strip()
-                    overrides = {
-                        "ctx_size": int(ctx_input.value),
-                        "n_cpu_moe": int(moe_raw) if moe_raw else None,
-                    }
-                    params = merge_model_params(models_cfg, None if is_custom else choice, overrides=overrides)
+                moe_raw = moe_input.value.strip()
+                overrides = {
+                    "ctx_size": int(ctx_input.value),
+                    "n_cpu_moe": int(moe_raw) if moe_raw else None,
+                }
+                params = merge_model_params(models_cfg, None if is_custom else choice, overrides=overrides)
 
-                    model_url = custom_model_url.value.strip() if is_custom else params.get("model_url")
-                    mmproj_url = custom_mmproj_url.value.strip() if is_custom else params.get("mmproj_url")
+                model_url = custom_model_url.value.strip() if is_custom else params.get("model_url")
+                mmproj_url = custom_mmproj_url.value.strip() if is_custom else params.get("mmproj_url")
 
-                    models_dir = resolve_models_dir(runtime_cfg, use_google_drive=drive_checkbox.value)
-                    assets = download_model_assets(model_url, mmproj_url, models_dir)
+                _set_status("<span style='color:#0b66c3'>正在下载模型文件...</span>")
+                models_dir = resolve_models_dir(runtime_cfg, use_google_drive=drive_checkbox.value)
+                assets = download_model_assets(model_url, mmproj_url, models_dir, log=_log)
 
-                    port = int(port_input.value)
-                    cmd = build_server_command(
-                        server_bin=Path(runtime_info["server_bin"]),
-                        model_path=assets["model_path"],
-                        mmproj_path=assets["mmproj_path"],
-                        params=params,
-                        host=default_host,
-                        port=port,
-                    )
-                    server_proc = start_llama_server(
-                        cmd=cmd,
-                        ld_library_path=str(runtime_info["ld_library_path"]),
-                        host=default_host,
-                        port=port,
-                        timeout=startup_timeout,
-                    )
-                    state["server_proc"] = server_proc
+                _set_status("<span style='color:#0b66c3'>正在加载模型到显存并启动 llama-server...</span>")
+                port = int(port_input.value)
+                cmd = build_server_command(
+                    server_bin=Path(runtime_info["server_bin"]),
+                    model_path=assets["model_path"],
+                    mmproj_path=assets["mmproj_path"],
+                    params=params,
+                    host=default_host,
+                    port=port,
+                )
+                server_proc = start_llama_server(
+                    cmd=cmd,
+                    ld_library_path=str(runtime_info["ld_library_path"]),
+                    host=default_host,
+                    port=port,
+                    timeout=startup_timeout,
+                    log=_log,
+                )
+                state["server_proc"] = server_proc
 
-                    token_val = cf_token_override.value.strip() or None
-                    domain_val = cf_domain_override.value.strip() or None
-                    tunnel_proc = start_tunnel(port=port, tunnel_token=token_val, custom_domain=domain_val)
-                    state["tunnel_proc"] = tunnel_proc
+                _set_status("<span style='color:#0b66c3'>正在启动 Cloudflare 隧道...</span>")
+                token_val = cf_token_override.value.strip() or None
+                domain_val = cf_domain_override.value.strip() or None
+                tunnel_proc = start_tunnel(port=port, tunnel_token=token_val, custom_domain=domain_val, log=_log)
+                state["tunnel_proc"] = tunnel_proc
 
-                    assert tunnel_proc.stdout is not None
-                    for line in iter(tunnel_proc.stdout.readline, ""):
-                        text = line.strip()
-                        if not text:
-                            continue
-                        match = TRYCLOUDFLARE_RE.search(text)
-                        if match:
-                            url = match.group(0)
-                            print("\n" + "=" * 60)
-                            print(f"临时公网地址: {url}")
-                            print(f"OpenAI 兼容接口: {url}/v1")
-                            print("=" * 60 + "\n")
-                        if "Registered tunnel connection" in text or "ERR" in text or "trycloudflare.com" in text:
-                            print(text)
-                except Exception as exc:
-                    print(f"\n❌ 启动失败: {exc}")
-                    _stop_running()
+                if domain_val and (token_val or has_secret_token):
+                    base = domain_val.rstrip("/")
+                    _set_status(f"<span style='color:green'>✅ 运行中</span> — OpenAI 接口: <code>{base}/v1</code>")
+                elif token_val or has_secret_token:
+                    _set_status("<span style='color:green'>✅ 运行中</span>（专属隧道已连接）")
+
+                assert tunnel_proc.stdout is not None
+                for line in iter(tunnel_proc.stdout.readline, ""):
+                    text = line.strip()
+                    if not text:
+                        continue
+                    match = TRYCLOUDFLARE_RE.search(text)
+                    if match:
+                        url = match.group(0)
+                        _set_status(f"<span style='color:green'>✅ 运行中</span> — 临时接口: <code>{url}/v1</code>")
+                        _log("=" * 60)
+                        _log(f"临时公网地址: {url}")
+                        _log(f"OpenAI 兼容接口: {url}/v1")
+                        _log("=" * 60)
+                    _log(f"[tunnel] {text}")
+            except Exception as exc:
+                _log(f"\n❌ 启动失败: {exc}")
+                _set_status(f"<span style='color:red'>❌ 启动失败: {exc}</span>")
+                _stop_running()
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -207,7 +238,8 @@ def render_launcher_ui(runtime_info: Optional[Dict[str, object]] = None) -> None
             cf_token_override,
             cf_domain_override,
             widgets.HBox([start_btn, stop_btn]),
-            output_area,
+            status_banner,
+            log_box,
         ]
     )
     display(panel)
