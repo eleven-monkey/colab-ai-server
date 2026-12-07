@@ -15,13 +15,15 @@ TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
 def ensure_cloudflared(bin_path: Path = Path("cloudflared"), log: LogFn = print) -> Path:
-    """Download cloudflared binary if not present."""
-    if not bin_path.exists():
+    """Download cloudflared binary if not present and return its absolute path."""
+    resolved = bin_path.resolve()
+    if not resolved.exists():
         log("[tunnel] 正在下载 cloudflared...")
-        urllib.request.urlretrieve(CLOUDFLARED_URL, bin_path)
-        os.chmod(bin_path, 0o755)
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(CLOUDFLARED_URL, resolved)
+        os.chmod(resolved, 0o755)
         log("[tunnel] cloudflared 准备就绪。")
-    return bin_path
+    return resolved
 
 
 def start_tunnel(
