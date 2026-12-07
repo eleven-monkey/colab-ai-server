@@ -135,34 +135,53 @@ def render_config_ui() -> Dict[str, Any]:
     except Exception:
         pass
 
-    clear_output(wait=False)
+    clear_output(wait=True)
     display(panel)
     return ui_state
 
 
-def start_from_ui(runtime_info: Dict[str, Any], ui_state: Dict[str, Any]) -> None:
+def start_from_ui(
+    runtime_info: Dict[str, Any],
+    ui_state: Optional[Dict[str, Any]] = None,
+    model_name: Optional[str] = None,
+) -> None:
     """Run download, llama-server, and Cloudflare tunnel on the main cell thread."""
     runtime_cfg = load_runtime_config()
     models_cfg = load_models_config()
     default_host = runtime_cfg.get("server", {}).get("host", "127.0.0.1")
     startup_timeout = int(runtime_cfg.get("server", {}).get("startup_timeout", 180))
 
-    choice = ui_state["model_dropdown"].value
-    is_custom = choice == CUSTOM_OPTION
+    if model_name is not None:
+        choice = model_name
+        is_custom = False
+        overrides: Dict[str, Any] = {}
+        use_drive = False
+        port = int(runtime_cfg.get("server", {}).get("port", 8188))
+        token_val = None
+        domain_val = None
+        custom_m_url = ""
+        custom_mm_url = ""
+    elif ui_state is not None:
+        choice = ui_state["model_dropdown"].value
+        is_custom = choice == CUSTOM_OPTION
+        moe_raw = ui_state["moe_input"].value.strip()
+        overrides = {
+            "ctx_size": int(ui_state["ctx_input"].value),
+            "n_cpu_moe": int(moe_raw) if moe_raw else None,
+        }
+        use_drive = bool(ui_state["drive_checkbox"].value)
+        port = int(ui_state["port_input"].value)
+        token_val = ui_state["cf_token_override"].value.strip() or None
+        domain_val = ui_state["cf_domain_override"].value.strip() or None
+        custom_m_url = ui_state["custom_model_url"].value.strip()
+        custom_mm_url = ui_state["custom_mmproj_url"].value.strip()
+    else:
+        raise ValueError("请先运行第 3 单元格生成 ui_state，或直接传入 model_name 参数。")
 
-    moe_raw = ui_state["moe_input"].value.strip()
-    overrides = {
-        "ctx_size": int(ui_state["ctx_input"].value),
-        "n_cpu_moe": int(moe_raw) if moe_raw else None,
-    }
     params = merge_model_params(models_cfg, None if is_custom else choice, overrides=overrides)
 
-    model_url = ui_state["custom_model_url"].value.strip() if is_custom else params.get("model_url")
-    mmproj_url = ui_state["custom_mmproj_url"].value.strip() if is_custom else params.get("mmproj_url")
-    use_drive = bool(ui_state["drive_checkbox"].value)
-    port = int(ui_state["port_input"].value)
-    token_val = ui_state["cf_token_override"].value.strip() or None
-    domain_val = ui_state["cf_domain_override"].value.strip() or None
+    model_url = custom_m_url if is_custom else params.get("model_url")
+    mmproj_url = custom_mm_url if is_custom else params.get("mmproj_url")
 
     _print_flush(f"=== 选中模型: {choice} ===")
     cleanup_processes()
