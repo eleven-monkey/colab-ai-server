@@ -74,6 +74,34 @@
         "--spec-draft-n-max",
         "2"
       ]
+    },
+    "Qwen4-35B-A3B-UD-IQ3_XXS-Kaggle-2xT4": {
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 分片) + 多模态；Kaggle 2xT4 (32GB 显存) 全显存直装，无 CPU 卸载，开启内置 MTP",
+      "model_url": [
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
+      ],
+      "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
+      "ctx_size": 65536,
+      "temp": 0.7,
+      "top_p": 0.9,
+      "top_k": 20,
+      "chat_template_kwargs": {
+        "reasoning_effort": "low"
+      },
+      "extra_args": [
+        "--jinja",
+        "--timeout",
+        "3600",
+        "-t",
+        "4",
+        "-ub",
+        "512",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ]
     }
   }
 }
