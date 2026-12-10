@@ -22,9 +22,28 @@ def start_keepalive_proxy(
         def log_message(self, format: str, *args) -> None:  # noqa: A002
             return
 
-        def _forward_request(self) -> None:
+        def _read_request_body(self) -> bytes:
+            te = (self.headers.get("Transfer-Encoding") or "").lower()
+            if "chunked" in te:
+                chunks = []
+                while True:
+                    size_line = self.rfile.readline().strip()
+                    if not size_line:
+                        break
+                    chunk_size = int(size_line.split(b";", 1)[0], 16)
+                    if chunk_size == 0:
+                        while self.rfile.readline().strip():
+                            pass
+                        break
+                    chunks.append(self.rfile.read(chunk_size))
+                    self.rfile.read(2)  # trailing CRLF
+                return b"".join(chunks)
+
             content_len = int(self.headers.get("Content-Length", "0") or "0")
-            body = self.rfile.read(content_len) if content_len > 0 else b""
+            return self.rfile.read(content_len) if content_len > 0 else b""
+
+        def _forward_request(self) -> None:
+            body = self._read_request_body()
 
             is_stream = False
             if body and self.command == "POST":
@@ -34,11 +53,14 @@ def start_keepalive_proxy(
                 except Exception:
                     is_stream = False
 
+            print(f"[proxy] -> {self.command} {self.path} (bytes={len(body)}, stream={is_stream})", flush=True)
+
             fwd_headers = {
                 k: v
                 for k, v in self.headers.items()
-                if k.lower() not in ("host", "content-length", "connection", "transfer-encoding")
+                if k.lower() not in ("host", "content-length", "connection", "transfer-encoding", "accept-encoding")
             }
+            fwd_headers["Accept-Encoding"] = "identity"
             if body:
                 fwd_headers["Content-Length"] = str(len(body))
 
