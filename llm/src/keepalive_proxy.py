@@ -3,6 +3,7 @@
 import http.client
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
@@ -12,9 +13,9 @@ def start_keepalive_proxy(
     listen_port: int,
     backend_host: str,
     backend_port: int,
-    heartbeat_interval: float = 15.0,
+    heartbeat_interval: float = 25.0,
 ) -> ThreadingHTTPServer:
-    """Start a threaded HTTP proxy that sends SSE ': keepalive' comments while waiting for upstream."""
+    """Start a threaded HTTP proxy that sends empty OpenAI SSE chunks while waiting for upstream."""
 
     class ProxyHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -46,10 +47,12 @@ def start_keepalive_proxy(
             body = self._read_request_body()
 
             is_stream = False
+            req_model = "llama-cpp"
             if body and self.command == "POST":
                 try:
                     parsed = json.loads(body.decode("utf-8"))
                     is_stream = bool(parsed.get("stream", False))
+                    req_model = str(parsed.get("model") or "llama-cpp")
                 except Exception:
                     is_stream = False
 
@@ -104,7 +107,15 @@ def start_keepalive_proxy(
 
                 while not ready_event.wait(timeout=heartbeat_interval):
                     try:
-                        self.wfile.write(b": keepalive\n\n")
+                        chunk_obj = {
+                            "id": "chatcmpl-keepalive",
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": req_model,
+                            "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": None}],
+                        }
+                        payload = f"data: {json.dumps(chunk_obj, ensure_ascii=False)}\n\n".encode("utf-8")
+                        self.wfile.write(payload)
                         self.wfile.flush()
                     except OSError:
                         return

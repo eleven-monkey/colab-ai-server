@@ -53,6 +53,8 @@
         "--jinja",
         "--timeout",
         "3600",
+        "-t",
+        "2",
         "--load-mode",
         "mmap",
         "-ot",

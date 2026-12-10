@@ -359,9 +359,9 @@ def start_from_ui(
         listen_port=port,
         backend_host=default_host,
         backend_port=backend_port,
-        heartbeat_interval=15.0,
+        heartbeat_interval=25.0,
     )
-    _print_flush(f"[proxy] ✔ SSE 心跳保活代理已就绪: {default_host}:{port} -> {default_host}:{backend_port} (每15秒发送 : keepalive)")
+    _print_flush(f"[proxy] ✔ SSE 心跳保活代理已就绪: {default_host}:{port} -> {default_host}:{backend_port} (每25秒发送空 delta 保活块)")
 
     try:
         if tunnel_mode == "tailscale":
