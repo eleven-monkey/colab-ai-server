@@ -26,6 +26,9 @@ def get_secret(name: str, default: Optional[str] = None) -> Optional[str]:
                 )
             elif "SecretNotFoundError" in exc_name:
                 print(f"[secrets] 提示: Colab Secrets 中未找到 '{name}'。", flush=True)
+            elif exc_name == "AttributeError" and "kernel" in str(exc):
+                # Non-Colab environments (e.g. Kaggle) may have google.colab installed without an active Colab kernel.
+                pass
             else:
                 print(f"[secrets] 读取 Colab Secret '{name}' 失败 ({exc_name}): {exc}", flush=True)
 
