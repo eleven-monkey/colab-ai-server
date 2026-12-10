@@ -11,7 +11,7 @@
     "top_k": 40,
     "n_cpu_moe": null,
     "chat_template_kwargs": null,
-    "extra_args": ["--jinja"]
+    "extra_args": ["--jinja", "--timeout", "3600"]
   },
   "models": {
     "Inkling-2-Mini-pi-adapted-GSQ-RCO-IQ3_XXS": {
@@ -51,10 +51,10 @@
       "top_k": 20,
       "extra_args": [
         "--jinja",
+        "--timeout",
+        "3600",
         "--load-mode",
         "mmap",
-        "--lazy-mode",
-        "on",
         "-ot",
         "per_layer_token_embd=CPU",
         "--cache-ram",
