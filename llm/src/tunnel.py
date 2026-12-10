@@ -118,16 +118,18 @@ def start_tailscale_tunnel(
     port: int = 8188,
     authkey: Optional[str] = None,
     hostname: str = "colab-llm",
+    state_dir: Optional[Path] = None,
     log: LogFn = print,
 ) -> subprocess.Popen:
     """Start tailscaled in userspace-networking mode and authenticate with TS_AUTHKEY."""
     key = (authkey if authkey is not None else (get_tailscale_authkey() or "")).strip()
     if not key:
-        raise ValueError("未检测到 TS_AUTHKEY，请在 Colab Secrets 中配置 TS_AUTHKEY 或在菜单填写。")
+        raise ValueError("未检测到 TS_AUTHKEY，请在 Colab Secrets / 环境变量中配置 TS_AUTHKEY 或通过 --ts-authkey 传入。")
 
     ensure_tailscale(log=log)
+    resolved_state_dir = state_dir or Path(TAILSCALE_STATE_DIR if Path("/content").exists() else "/tmp/tailscale_state")
     Path(TAILSCALE_SOCKET).parent.mkdir(parents=True, exist_ok=True)
-    Path(TAILSCALE_STATE_DIR).mkdir(parents=True, exist_ok=True)
+    resolved_state_dir.mkdir(parents=True, exist_ok=True)
 
     if Path(TAILSCALE_SOCKET).exists():
         Path(TAILSCALE_SOCKET).unlink()
@@ -135,7 +137,7 @@ def start_tailscale_tunnel(
     daemon_cmd = [
         "tailscaled",
         "--tun=userspace-networking",
-        f"--statedir={TAILSCALE_STATE_DIR}",
+        f"--statedir={resolved_state_dir}",
         f"--socket={TAILSCALE_SOCKET}",
     ]
     log("[tailscale] 启动 userspace-networking 守护进程...")

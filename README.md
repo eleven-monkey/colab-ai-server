@@ -32,6 +32,24 @@
    - `HF_TOKEN`：HuggingFace Token（下载受限模型时可选）
 4. 依次运行单元格，在动态菜单中选择模型并点击 **下载并启动服务**。
 
+## 命令行模式（Kaggle / 通用 Linux GPU）
+
+在 Kaggle Notebook 或任意 Linux GPU 服务器上，可直接克隆仓库后通过 `llm/run.py` 启动（自动适配非 Colab 目录为 `./models` 与 `./runtime`）：
+
+```bash
+git clone https://github.com/eleven-monkey/colab-ai-server.git
+cd colab-ai-server
+
+# 1. 查看所有预设模型及编号
+python llm/run.py --list
+
+# 2. 按名称或编号启动（支持 Tailscale / Cloudflare / none）
+TS_AUTHKEY="tskey-auth-..." python llm/run.py -m Qwen4-35B-A3B-UD-IQ3_XXS --tunnel tailscale --ts-hostname kaggle-llm
+
+# 3. 或者使用自定义模型地址（支持多个 --model-url 传分片）
+python llm/run.py --model-url https://huggingface.co/.../model.gguf -c 32768 --tunnel cloudflare
+```
+
 ## 如何添加新模型
 
 只需编辑 `llm/configs/models.json`，在 `"models"` 下新增一项即可，无需修改 Python 代码或 `.ipynb`：
