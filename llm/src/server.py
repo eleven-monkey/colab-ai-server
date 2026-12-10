@@ -81,9 +81,10 @@ def build_server_command(
 
 
 def cleanup_processes() -> None:
-    """Terminate any lingering llama-server or cloudflared processes."""
+    """Terminate any lingering llama-server, cloudflared, or tailscaled processes."""
     os.system("pkill -9 -f llama-server >/dev/null 2>&1")
     os.system("pkill -9 -f cloudflared >/dev/null 2>&1")
+    os.system("pkill -9 -f tailscaled >/dev/null 2>&1")
     time.sleep(1)
 
 

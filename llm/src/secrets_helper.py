@@ -46,3 +46,8 @@ def get_cloudflare_config() -> dict:
 def get_hf_token() -> Optional[str]:
     """Return optional HuggingFace token from secrets."""
     return get_secret("HF_TOKEN")
+
+
+def get_tailscale_authkey() -> Optional[str]:
+    """Return optional Tailscale auth key (TS_AUTHKEY) from secrets."""
+    return get_secret("TS_AUTHKEY")

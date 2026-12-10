@@ -9,7 +9,7 @@ from IPython.display import clear_output, display
 
 from .downloader import download_model_assets, resolve_models_dir
 from .runtime import load_runtime_config
-from .secrets_helper import get_cloudflare_config
+from .secrets_helper import get_cloudflare_config, get_tailscale_authkey
 from .server import (
     build_server_command,
     cleanup_processes,
@@ -17,9 +17,16 @@ from .server import (
     merge_model_params,
     start_llama_server,
 )
-from .tunnel import start_tunnel, stream_tunnel_logs
+from .tunnel import (
+    start_tailscale_tunnel,
+    start_tunnel,
+    stream_tailscale_logs,
+    stream_tunnel_logs,
+)
 
 CUSTOM_OPTION = "自定义 URL (Custom)"
+TUNNEL_TAILSCALE = "Tailscale (直连组网，无8分钟超时)"
+TUNNEL_CLOUDFLARE = "Cloudflare Tunnel (HTTP/2)"
 
 
 def _print_flush(msg: str) -> None:
@@ -34,7 +41,7 @@ def get_selection_file(runtime_cfg: Optional[dict] = None) -> Path:
 
 
 def render_config_ui() -> Dict[str, Any]:
-    """Render an ipywidgets model/parameter selector and return a live state dict."""
+    """Render an ipywidgets model/parameter selector and persist changes to JSON."""
     runtime_cfg = load_runtime_config()
     models_cfg = load_models_config()
 
@@ -43,7 +50,8 @@ def render_config_ui() -> Dict[str, Any]:
     default_port = int(runtime_cfg.get("server", {}).get("port", 8188))
 
     secret_cf = get_cloudflare_config()
-    has_secret_token = bool(secret_cf.get("tunnel_token"))
+    has_cf_token = bool(secret_cf.get("tunnel_token"))
+    has_ts_key = bool(get_tailscale_authkey())
 
     model_dropdown = widgets.Dropdown(
         options=model_names,
@@ -51,6 +59,7 @@ def render_config_ui() -> Dict[str, Any]:
         description="选择模型:",
         layout=widgets.Layout(width="95%"),
     )
+    sync_html = widgets.HTML(value="")
     desc_html = widgets.HTML(value="")
 
     custom_model_url = widgets.Text(
@@ -72,9 +81,36 @@ def render_config_ui() -> Dict[str, Any]:
     port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="200px"))
     drive_checkbox = widgets.Checkbox(value=False, description="使用 Google Drive 缓存模型")
 
+    tunnel_dropdown = widgets.Dropdown(
+        options=[TUNNEL_TAILSCALE, TUNNEL_CLOUDFLARE],
+        value=TUNNEL_TAILSCALE if has_ts_key else TUNNEL_CLOUDFLARE,
+        description="连接方式:",
+        layout=widgets.Layout(width="95%"),
+    )
+
+    ts_status = (
+        "<span style='color:green'>已从 Colab Secrets 读取 TS_AUTHKEY</span>"
+        if has_ts_key
+        else "<span style='color:#b36b00'>未检测到 TS_AUTHKEY（请在 Colab Secrets 配置或在下方临时输入）</span>"
+    )
+    ts_hint = widgets.HTML(value=f"<b>Tailscale:</b> {ts_status}")
+    ts_key_override = widgets.Password(
+        value="",
+        placeholder="留空则优先使用 Colab Secrets 中的 TS_AUTHKEY",
+        description="TS Key:",
+        layout=widgets.Layout(width="95%"),
+    )
+    ts_hostname = widgets.Text(
+        value="colab-llm",
+        placeholder="colab-llm",
+        description="节点主机名:",
+        layout=widgets.Layout(width="300px"),
+    )
+    ts_box = widgets.VBox([ts_hint, ts_key_override, ts_hostname])
+
     cf_status = (
         "<span style='color:green'>已从 Colab Secrets 读取 CF_TUNNEL_TOKEN</span>"
-        if has_secret_token
+        if has_cf_token
         else "<span style='color:#b36b00'>未检测到 CF_TUNNEL_TOKEN（将使用随机临时域名，或在下方临时输入）</span>"
     )
     cf_hint = widgets.HTML(value=f"<b>Cloudflare 隧道:</b> {cf_status}")
@@ -90,8 +126,7 @@ def render_config_ui() -> Dict[str, Any]:
         description="自定义域名:",
         layout=widgets.Layout(width="95%"),
     )
-
-    sync_html = widgets.HTML(value="")
+    cf_box = widgets.VBox([cf_hint, cf_token_override, cf_domain_override])
 
     ui_state: Dict[str, Any] = {
         "model_names": model_names,
@@ -102,6 +137,9 @@ def render_config_ui() -> Dict[str, Any]:
         "moe_input": moe_input,
         "port_input": port_input,
         "drive_checkbox": drive_checkbox,
+        "tunnel_dropdown": tunnel_dropdown,
+        "ts_key_override": ts_key_override,
+        "ts_hostname": ts_hostname,
         "cf_token_override": cf_token_override,
         "cf_domain_override": cf_domain_override,
         "selected_model": model_names[0],
@@ -109,9 +147,15 @@ def render_config_ui() -> Dict[str, Any]:
 
     selection_path = get_selection_file(runtime_cfg)
 
+    def _sync_tunnel_visibility() -> None:
+        is_ts = tunnel_dropdown.value == TUNNEL_TAILSCALE
+        ts_box.layout.display = "flex" if is_ts else "none"
+        cf_box.layout.display = "none" if is_ts else "flex"
+
     def _save_selection() -> None:
         choice = model_dropdown.value
         moe_raw = moe_input.value.strip()
+        mode = "tailscale" if tunnel_dropdown.value == TUNNEL_TAILSCALE else "cloudflare"
         payload = {
             "model_name": choice,
             "is_custom": choice == CUSTOM_OPTION,
@@ -121,12 +165,14 @@ def render_config_ui() -> Dict[str, Any]:
             "n_cpu_moe": int(moe_raw) if moe_raw else None,
             "port": int(port_input.value),
             "use_google_drive": bool(drive_checkbox.value),
+            "tunnel_mode": mode,
+            "ts_hostname": ts_hostname.value.strip() or "colab-llm",
             "cf_domain_override": cf_domain_override.value.strip(),
         }
         selection_path.parent.mkdir(parents=True, exist_ok=True)
         selection_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_html.value = (
-            f"<span style='color:green'>✔ 已同步并保存配置: <b>{choice}</b></span> "
+            f"<span style='color:green'>✔ 已同步并保存配置: <b>{choice}</b> ({mode})</span> "
             f"<code>{selection_path}</code>"
         )
 
@@ -151,11 +197,24 @@ def render_config_ui() -> Dict[str, Any]:
         _save_selection()
 
     def _on_param_change(*_args) -> None:
+        _sync_tunnel_visibility()
         _save_selection()
 
     model_dropdown.observe(_sync_fields_from_selection, names="value")
-    for w in (custom_model_url, custom_mmproj_url, ctx_input, moe_input, port_input, drive_checkbox, cf_domain_override):
+    for w in (
+        custom_model_url,
+        custom_mmproj_url,
+        ctx_input,
+        moe_input,
+        port_input,
+        drive_checkbox,
+        tunnel_dropdown,
+        ts_hostname,
+        cf_domain_override,
+    ):
         w.observe(_on_param_change, names="value")
+
+    _sync_tunnel_visibility()
     _sync_fields_from_selection()
 
     panel = widgets.VBox(
@@ -167,9 +226,9 @@ def render_config_ui() -> Dict[str, Any]:
             custom_box,
             widgets.HBox([ctx_input, moe_input, port_input]),
             drive_checkbox,
-            cf_hint,
-            cf_token_override,
-            cf_domain_override,
+            tunnel_dropdown,
+            ts_box,
+            cf_box,
         ]
     )
     try:
@@ -193,7 +252,7 @@ def start_from_ui(
     model_name: Optional[str] = None,
     model_index: Optional[int] = None,
 ) -> None:
-    """Run download, llama-server, and Cloudflare tunnel on the main cell thread."""
+    """Run download, llama-server, and selected tunnel (Tailscale or Cloudflare) on main thread."""
     runtime_cfg = load_runtime_config()
     models_cfg = load_models_config()
     default_host = runtime_cfg.get("server", {}).get("host", "127.0.0.1")
@@ -213,7 +272,19 @@ def start_from_ui(
             raise ValueError(f"MODEL_INDEX={model_index} 超出范围（0~{len(model_keys) - 1}）。")
         model_name = model_keys[model_index]
 
-    token_val = (ui_state["cf_token_override"].value.strip() or None) if ui_state else None
+    cf_token_val = (ui_state["cf_token_override"].value.strip() or None) if ui_state else None
+    ts_key_val = (ui_state["ts_key_override"].value.strip() or None) if ui_state else None
+
+    default_mode = "tailscale" if get_tailscale_authkey() else "cloudflare"
+    if saved_cfg is not None:
+        tunnel_mode = saved_cfg.get("tunnel_mode", default_mode)
+        ts_hostname = (saved_cfg.get("ts_hostname") or "colab-llm").strip()
+    elif ui_state is not None:
+        tunnel_mode = "tailscale" if ui_state["tunnel_dropdown"].value == TUNNEL_TAILSCALE else "cloudflare"
+        ts_hostname = ui_state["ts_hostname"].value.strip() or "colab-llm"
+    else:
+        tunnel_mode = default_mode
+        ts_hostname = "colab-llm"
 
     if model_name is not None:
         choice = model_name
@@ -258,7 +329,7 @@ def start_from_ui(
     model_url = custom_m_url if is_custom else params.get("model_url")
     mmproj_url = custom_mm_url if is_custom else params.get("mmproj_url")
 
-    _print_flush(f"=== 选中模型: {choice} ===")
+    _print_flush(f"=== 选中模型: {choice} | 连接方式: {tunnel_mode} ===")
     cleanup_processes()
 
     models_dir = resolve_models_dir(runtime_cfg, use_google_drive=use_drive)
@@ -281,10 +352,19 @@ def start_from_ui(
         log=_print_flush,
     )
 
-    tunnel_proc = start_tunnel(
-        port=port,
-        tunnel_token=token_val,
-        custom_domain=domain_val,
-        log=_print_flush,
-    )
-    stream_tunnel_logs(tunnel_proc, server_proc)
+    if tunnel_mode == "tailscale":
+        ts_proc = start_tailscale_tunnel(
+            port=port,
+            authkey=ts_key_val,
+            hostname=ts_hostname,
+            log=_print_flush,
+        )
+        stream_tailscale_logs(ts_proc, server_proc)
+    else:
+        tunnel_proc = start_tunnel(
+            port=port,
+            tunnel_token=cf_token_val,
+            custom_domain=domain_val,
+            log=_print_flush,
+        )
+        stream_tunnel_logs(tunnel_proc, server_proc)
