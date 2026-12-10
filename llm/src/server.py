@@ -148,6 +148,11 @@ def start_llama_server(
 
     if not ready:
         proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
         tail = ""
         if log_path.exists():
             tail = log_path.read_text(encoding="utf-8", errors="ignore")[-3000:]
