@@ -8,7 +8,6 @@ import ipywidgets as widgets
 from IPython.display import clear_output, display
 
 from .downloader import download_model_assets, resolve_models_dir
-from .keepalive_proxy import start_keepalive_proxy, stop_keepalive_proxy
 from .runtime import load_runtime_config
 from .secrets_helper import get_cloudflare_config, get_tailscale_authkey
 from .server import (
@@ -336,49 +335,36 @@ def start_from_ui(
     models_dir = resolve_models_dir(runtime_cfg, use_google_drive=use_drive)
     assets = download_model_assets(model_url, mmproj_url, models_dir, log=_print_flush)
 
-    backend_port = port + 1
     cmd = build_server_command(
         server_bin=Path(runtime_info["server_bin"]),
         model_path=assets["model_path"],
         mmproj_path=assets["mmproj_path"],
         params=params,
         host=default_host,
-        port=backend_port,
+        port=port,
     )
     server_proc = start_llama_server(
         cmd=cmd,
         ld_library_path=str(runtime_info["ld_library_path"]),
         host=default_host,
-        port=backend_port,
+        port=port,
         timeout=startup_timeout,
         log=_print_flush,
     )
 
-    proxy_server = start_keepalive_proxy(
-        listen_host=default_host,
-        listen_port=port,
-        backend_host=default_host,
-        backend_port=backend_port,
-        heartbeat_interval=25.0,
-    )
-    _print_flush(f"[proxy] ✔ SSE 心跳保活代理已就绪: {default_host}:{port} -> {default_host}:{backend_port} (每25秒发送空 delta 保活块)")
-
-    try:
-        if tunnel_mode == "tailscale":
-            ts_proc = start_tailscale_tunnel(
-                port=port,
-                authkey=ts_key_val,
-                hostname=ts_hostname,
-                log=_print_flush,
-            )
-            stream_tailscale_logs(ts_proc, server_proc)
-        else:
-            tunnel_proc = start_tunnel(
-                port=port,
-                tunnel_token=cf_token_val,
-                custom_domain=domain_val,
-                log=_print_flush,
-            )
-            stream_tunnel_logs(tunnel_proc, server_proc)
-    finally:
-        stop_keepalive_proxy(proxy_server)
+    if tunnel_mode == "tailscale":
+        ts_proc = start_tailscale_tunnel(
+            port=port,
+            authkey=ts_key_val,
+            hostname=ts_hostname,
+            log=_print_flush,
+        )
+        stream_tailscale_logs(ts_proc, server_proc)
+    else:
+        tunnel_proc = start_tunnel(
+            port=port,
+            tunnel_token=cf_token_val,
+            custom_domain=domain_val,
+            log=_print_flush,
+        )
+        stream_tunnel_logs(tunnel_proc, server_proc)

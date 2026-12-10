@@ -49,6 +49,9 @@
       "temp": 0.7,
       "top_p": 0.9,
       "top_k": 20,
+      "chat_template_kwargs": {
+        "reasoning_effort": "low"
+      },
       "extra_args": [
         "--jinja",
         "--timeout",
