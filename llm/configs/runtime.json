@@ -1,7 +1,7 @@
 {
   "llama_cpp": {
-    "llama_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12822/llama-b12822-bin-ubuntu-cuda-12.8-x64.tar.gz",
-    "cudart_url": "https://github.com/ggml-org/llama.cpp/releases/download/b12822/cudart-llama-b12822-bin-ubuntu-cuda-12.8-x64.tar.gz"
+    "llama_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "cudart_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13043/cudart-llama-b13043-bin-ubuntu-cuda-12.8-x64.tar.gz"
   },
   "storage": {
     "local_models_dir": "/content/models",
