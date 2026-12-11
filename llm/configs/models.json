@@ -10,6 +10,8 @@
     "top_p": 0.9,
     "top_k": 40,
     "n_cpu_moe": null,
+    "reasoning_budget": null,
+    "reasoning_budget_message": null,
     "chat_template_kwargs": null,
     "extra_args": ["--jinja", "--timeout", "3600"]
   },
@@ -49,6 +51,8 @@
       "temp": 0.7,
       "top_p": 0.9,
       "top_k": 20,
+      "reasoning_budget": 3072,
+      "reasoning_budget_message": "Thinking budget reached. Provide the final answer or tool call now.",
       "chat_template_kwargs": {
         "reasoning_effort": "low"
       },
@@ -86,6 +90,8 @@
       "temp": 0.7,
       "top_p": 0.9,
       "top_k": 20,
+      "reasoning_budget": 3072,
+      "reasoning_budget_message": "Thinking budget reached. Provide the final answer or tool call now.",
       "chat_template_kwargs": {
         "reasoning_effort": "low"
       },

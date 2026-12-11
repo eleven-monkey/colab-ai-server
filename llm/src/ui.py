@@ -77,8 +77,9 @@ def render_config_ui() -> Dict[str, Any]:
     custom_box = widgets.VBox([custom_model_url, custom_mmproj_url])
 
     ctx_input = widgets.IntText(value=32768, description="上下文 (-c):", layout=widgets.Layout(width="240px"))
-    moe_input = widgets.Text(value="", placeholder="留空表示不启用", description="CPU MoE:", layout=widgets.Layout(width="240px"))
-    port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="200px"))
+    moe_input = widgets.Text(value="", placeholder="留空表示不启用", description="CPU MoE:", layout=widgets.Layout(width="220px"))
+    budget_input = widgets.Text(value="", placeholder="-1不限/0关闭", description="思考预算:", layout=widgets.Layout(width="220px"))
+    port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="180px"))
     drive_checkbox = widgets.Checkbox(value=False, description="使用 Google Drive 缓存模型")
 
     tunnel_dropdown = widgets.Dropdown(
@@ -135,6 +136,7 @@ def render_config_ui() -> Dict[str, Any]:
         "custom_mmproj_url": custom_mmproj_url,
         "ctx_input": ctx_input,
         "moe_input": moe_input,
+        "budget_input": budget_input,
         "port_input": port_input,
         "drive_checkbox": drive_checkbox,
         "tunnel_dropdown": tunnel_dropdown,
@@ -155,6 +157,7 @@ def render_config_ui() -> Dict[str, Any]:
     def _save_selection() -> None:
         choice = model_dropdown.value
         moe_raw = moe_input.value.strip()
+        budget_raw = budget_input.value.strip()
         mode = "tailscale" if tunnel_dropdown.value == TUNNEL_TAILSCALE else "cloudflare"
         payload = {
             "model_name": choice,
@@ -163,6 +166,7 @@ def render_config_ui() -> Dict[str, Any]:
             "custom_mmproj_url": custom_mmproj_url.value.strip(),
             "ctx_size": int(ctx_input.value),
             "n_cpu_moe": int(moe_raw) if moe_raw else None,
+            "reasoning_budget": int(budget_raw) if budget_raw else None,
             "port": int(port_input.value),
             "use_google_drive": bool(drive_checkbox.value),
             "tunnel_mode": mode,
@@ -186,6 +190,8 @@ def render_config_ui() -> Dict[str, Any]:
         ctx_input.value = int(params.get("ctx_size") or 32768)
         moe_val = params.get("n_cpu_moe")
         moe_input.value = "" if moe_val is None else str(moe_val)
+        budget_val = params.get("reasoning_budget")
+        budget_input.value = "" if budget_val is None else str(budget_val)
 
         if is_custom:
             desc_html.value = "<i>自定义模式：请在下方填写 GGUF 下载地址。</i>"
@@ -206,6 +212,7 @@ def render_config_ui() -> Dict[str, Any]:
         custom_mmproj_url,
         ctx_input,
         moe_input,
+        budget_input,
         port_input,
         drive_checkbox,
         tunnel_dropdown,
@@ -224,7 +231,7 @@ def render_config_ui() -> Dict[str, Any]:
             sync_html,
             desc_html,
             custom_box,
-            widgets.HBox([ctx_input, moe_input, port_input]),
+            widgets.HBox([ctx_input, moe_input, budget_input, port_input]),
             drive_checkbox,
             tunnel_dropdown,
             ts_box,
@@ -302,6 +309,7 @@ def start_from_ui(
         overrides = {
             "ctx_size": int(saved_cfg.get("ctx_size", 32768)),
             "n_cpu_moe": saved_cfg.get("n_cpu_moe"),
+            "reasoning_budget": saved_cfg.get("reasoning_budget"),
         }
         use_drive = bool(saved_cfg.get("use_google_drive", False))
         port = int(saved_cfg.get("port", 8188))
@@ -312,9 +320,11 @@ def start_from_ui(
         choice = ui_state["model_dropdown"].value or ui_state.get("selected_model")
         is_custom = choice == CUSTOM_OPTION
         moe_raw = ui_state["moe_input"].value.strip()
+        budget_raw = ui_state["budget_input"].value.strip()
         overrides = {
             "ctx_size": int(ui_state["ctx_input"].value),
             "n_cpu_moe": int(moe_raw) if moe_raw else None,
+            "reasoning_budget": int(budget_raw) if budget_raw else None,
         }
         use_drive = bool(ui_state["drive_checkbox"].value)
         port = int(ui_state["port_input"].value)

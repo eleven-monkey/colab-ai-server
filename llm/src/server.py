@@ -60,6 +60,8 @@ def build_server_command(
         ("temp", "--temp"),
         ("top_p", "--top-p"),
         ("top_k", "--top-k"),
+        ("reasoning_budget", "--reasoning-budget"),
+        ("reasoning_budget_message", "--reasoning-budget-message"),
     ]
     for key, flag in flag_map:
         val = params.get(key)

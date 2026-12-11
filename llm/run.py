@@ -66,6 +66,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mmproj-url", type=str, default=None, help="自定义多模态 mmproj 下载地址")
     parser.add_argument("--ctx-size", "-c", type=int, default=None, help="覆盖上下文长度 (-c)")
     parser.add_argument("--n-cpu-moe", type=int, default=None, help="覆盖 --n-cpu-moe 参数")
+    parser.add_argument("--reasoning-budget", type=int, default=None, help="限制单次思考最大 token 数（如 3072；0 关闭，-1 不限）")
     parser.add_argument("--host", type=str, default=None, help="服务监听地址（默认 127.0.0.1）")
     parser.add_argument("--port", "-p", type=int, default=None, help="服务监听端口（默认 8188）")
     parser.add_argument(
@@ -118,6 +119,8 @@ def main(argv: Optional[list] = None) -> int:
         overrides["ctx_size"] = args.ctx_size
     if args.n_cpu_moe is not None:
         overrides["n_cpu_moe"] = args.n_cpu_moe
+    if args.reasoning_budget is not None:
+        overrides["reasoning_budget"] = args.reasoning_budget
 
     params = merge_model_params(models_cfg, model_name, overrides=overrides)
     model_url = args.model_url if args.model_url else params.get("model_url")
