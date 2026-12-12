@@ -46,12 +46,20 @@ def _resolve_model_choice(models_cfg: dict, model_arg: Optional[str]) -> Optiona
 
 def _print_models_list(models_cfg: dict) -> None:
     models = models_cfg.get("models", {})
+    defaults = models_cfg.get("defaults", {})
     print("可用预设模型列表:")
     for idx, (name, info) in enumerate(models.items()):
-        ctx = info.get("ctx_size", models_cfg.get("defaults", {}).get("ctx_size", 32768))
+        ctx = info.get("ctx_size", defaults.get("ctx_size", 32768))
         has_mmproj = "是" if info.get("mmproj_url") else "否"
+        budget = info.get("reasoning_budget", defaults.get("reasoning_budget"))
+        reasoning = info.get("reasoning", defaults.get("reasoning"))
+        extra = ""
+        if reasoning == "off":
+            extra = ", thinking=off"
+        elif budget is not None:
+            extra = f", budget={budget}"
         desc = info.get("description", "")
-        print(f"  [{idx}] {name} (ctx={ctx}, mmproj={has_mmproj})")
+        print(f"  [{idx}] {name} (ctx={ctx}, mmproj={has_mmproj}{extra})")
         if desc:
             print(f"      {desc}")
 
@@ -66,6 +74,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mmproj-url", type=str, default=None, help="自定义多模态 mmproj 下载地址")
     parser.add_argument("--ctx-size", "-c", type=int, default=None, help="覆盖上下文长度 (-c)")
     parser.add_argument("--n-cpu-moe", type=int, default=None, help="覆盖 --n-cpu-moe 参数")
+    parser.add_argument("--reasoning", choices=["auto", "on", "off"], default=None, help="控制思考开关 (--reasoning on/off/auto)")
+    parser.add_argument("--reasoning-effort", type=str, default=None, help="覆盖思考强度（如 xhigh/high/low/off）")
+    parser.add_argument("--reasoning-budget", type=int, default=None, help="限制思考最大 token 数（-1 不限制，0 立即结束，如 4096）")
+    parser.add_argument("--presence-penalty", type=float, default=None, help="覆盖 --presence-penalty 参数（如 0.0~1.5，抑制重复循环）")
+    parser.add_argument("--min-p", type=float, default=None, help="覆盖 --min-p 采样阈值（如 0.0 或 0.01）")
     parser.add_argument("--host", type=str, default=None, help="服务监听地址（默认 127.0.0.1）")
     parser.add_argument("--port", "-p", type=int, default=None, help="服务监听端口（默认 8188）")
     parser.add_argument(
@@ -118,6 +131,16 @@ def main(argv: Optional[list] = None) -> int:
         overrides["ctx_size"] = args.ctx_size
     if args.n_cpu_moe is not None:
         overrides["n_cpu_moe"] = args.n_cpu_moe
+    if args.reasoning is not None:
+        overrides["reasoning"] = args.reasoning
+    if args.reasoning_budget is not None:
+        overrides["reasoning_budget"] = args.reasoning_budget
+    if args.presence_penalty is not None:
+        overrides["presence_penalty"] = args.presence_penalty
+    if args.min_p is not None:
+        overrides["min_p"] = args.min_p
+    if args.reasoning_effort is not None:
+        overrides["chat_template_kwargs"] = {"reasoning_effort": args.reasoning_effort}
 
     params = merge_model_params(models_cfg, model_name, overrides=overrides)
     model_url = args.model_url if args.model_url else params.get("model_url")

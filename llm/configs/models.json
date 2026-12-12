@@ -9,7 +9,13 @@
     "temp": 0.7,
     "top_p": 0.9,
     "top_k": 40,
+    "min_p": null,
+    "presence_penalty": null,
+    "repeat_penalty": null,
     "n_cpu_moe": null,
+    "reasoning": null,
+    "reasoning_budget": null,
+    "reasoning_budget_message": null,
     "chat_template_kwargs": null,
     "extra_args": ["--jinja", "--timeout", "3600"]
   },
@@ -39,18 +45,24 @@
       "ctx_size": 32768
     },
     "Qwen4-35B-A3B-UD-IQ3_XXS": {
-      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 分片) + 多模态；64K 上下文 + -cmoe + 8GB GPU 热点专家缓存 + 内置 MTP 草稿预测",
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 思考模式) + 多模态；官方推荐采样 + 4096 思考预算上限 + 不保留历史思考链 + lazy-mode 按需读盘",
       "model_url": [
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
       ],
       "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
       "ctx_size": 65536,
-      "temp": 0.7,
-      "top_p": 0.9,
+      "temp": 1.0,
+      "top_p": 0.95,
       "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.5,
+      "repeat_penalty": 1.0,
+      "reasoning_budget": 4096,
+      "reasoning_budget_message": "\n\nThinking budget reached. Please provide the final response now.\n",
       "chat_template_kwargs": {
-        "reasoning_effort": "low"
+        "reasoning_effort": "low",
+        "preserve_thinking": false
       },
       "extra_args": [
         "--jinja",
@@ -60,6 +72,8 @@
         "2",
         "--load-mode",
         "mmap",
+        "--lazy-mode",
+        "on",
         "-ot",
         "per_layer_token_embd=CPU",
         "--cache-ram",
@@ -76,7 +90,43 @@
       ]
     },
     "Qwen4-35B-A3B-UD-IQ3_XXS-Kaggle-2xT4": {
-      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 分片) + 多模态；Kaggle 2xT4 (32GB 显存) 全显存直装，无 CPU 卸载，开启内置 MTP",
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 思考模式)；Kaggle 2xT4 全显存直装 + 官方推荐采样 + 4096 思考预算上限 + 不保留历史思考链",
+      "model_url": [
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
+      ],
+      "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
+      "ctx_size": 65536,
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 0.5,
+      "repeat_penalty": 1.0,
+      "reasoning_budget": 4096,
+      "reasoning_budget_message": "\n\nThinking budget reached. Please provide the final response now.\n",
+      "chat_template_kwargs": {
+        "reasoning_effort": "low",
+        "preserve_thinking": false
+      },
+      "extra_args": [
+        "--jinja",
+        "--timeout",
+        "3600",
+        "--load-mode",
+        "none",
+        "-t",
+        "4",
+        "-ub",
+        "512",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ]
+    },
+    "Qwen4-35B-A3B-UD-IQ3_XXS-NoThink": {
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 非思考快速模式)；Colab T4 + 官方非思考参数 (presence_penalty=1.5 防死循环)",
       "model_url": [
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
         "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
@@ -84,10 +134,57 @@
       "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
       "ctx_size": 65536,
       "temp": 0.7,
-      "top_p": 0.9,
+      "top_p": 0.8,
       "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0,
+      "reasoning": "off",
       "chat_template_kwargs": {
-        "reasoning_effort": "low"
+        "preserve_thinking": false
+      },
+      "extra_args": [
+        "--jinja",
+        "--timeout",
+        "3600",
+        "-t",
+        "2",
+        "--load-mode",
+        "mmap",
+        "--lazy-mode",
+        "on",
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "--cache-ram",
+        "0",
+        "-cmoe",
+        "--moe-cache-mib",
+        "8192",
+        "-ub",
+        "512",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ]
+    },
+    "Qwen4-35B-A3B-UD-IQ3_XXS-Kaggle-2xT4-NoThink": {
+      "description": "Qwen4-35B-A3B (UD-IQ3_XXS 非思考快速模式)；Kaggle 2xT4 全显存直装 + 官方非思考参数 (presence_penalty=1.5)",
+      "model_url": [
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+        "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"
+      ],
+      "mmproj_url": "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-BF16.gguf",
+      "ctx_size": 65536,
+      "temp": 0.7,
+      "top_p": 0.8,
+      "top_k": 20,
+      "min_p": 0.0,
+      "presence_penalty": 1.5,
+      "repeat_penalty": 1.0,
+      "reasoning": "off",
+      "chat_template_kwargs": {
+        "preserve_thinking": false
       },
       "extra_args": [
         "--jinja",

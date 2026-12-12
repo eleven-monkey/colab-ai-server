@@ -46,6 +46,10 @@ python llm/run.py --list
 # 2. 按名称或编号启动（支持 Tailscale / Cloudflare / none）
 TS_AUTHKEY="tskey-auth-..." python llm/run.py -m Qwen4-35B-A3B-UD-IQ3_XXS --tunnel tailscale --ts-hostname kaggle-llm
 
+# 2b. 按需覆盖思考预算 / 思考模式 / 防循环惩罚（如预算 2048 token 或直接关闭思考）
+python llm/run.py -m Qwen4-35B-A3B-UD-IQ3_XXS --reasoning-budget 2048 --presence-penalty 0.8
+python llm/run.py -m Qwen4-35B-A3B-UD-IQ3_XXS-NoThink
+
 # 3. 或者使用自定义模型地址（支持多个 --model-url 传分片）
 python llm/run.py --model-url https://huggingface.co/.../model.gguf -c 32768 --tunnel cloudflare
 ```

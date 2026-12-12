@@ -22,14 +22,22 @@ def load_models_config(config_path: Optional[Path] = None) -> dict:
 def merge_model_params(models_cfg: dict, model_name: Optional[str], overrides: Optional[dict] = None) -> dict:
     """Merge defaults, model-specific config, and runtime UI overrides."""
     merged = dict(models_cfg.get("defaults", {}))
-    if model_name and model_name in models_cfg.get("models", {}):
-        model_entry = models_cfg["models"][model_name]
-        for k, v in model_entry.items():
-            if v is not None:
+    if isinstance(merged.get("chat_template_kwargs"), dict):
+        merged["chat_template_kwargs"] = dict(merged["chat_template_kwargs"])
+
+    def _apply(source: dict, skip_none: bool) -> None:
+        for k, v in source.items():
+            if skip_none and v is None:
+                continue
+            if k == "chat_template_kwargs" and isinstance(v, dict) and isinstance(merged.get(k), dict):
+                merged[k] = {**merged[k], **v}
+            else:
                 merged[k] = v
+
+    if model_name and model_name in models_cfg.get("models", {}):
+        _apply(models_cfg["models"][model_name], skip_none=True)
     if overrides:
-        for k, v in overrides.items():
-            merged[k] = v
+        _apply(overrides, skip_none=False)
     return merged
 
 
@@ -60,6 +68,12 @@ def build_server_command(
         ("temp", "--temp"),
         ("top_p", "--top-p"),
         ("top_k", "--top-k"),
+        ("min_p", "--min-p"),
+        ("presence_penalty", "--presence-penalty"),
+        ("repeat_penalty", "--repeat-penalty"),
+        ("reasoning", "--reasoning"),
+        ("reasoning_budget", "--reasoning-budget"),
+        ("reasoning_budget_message", "--reasoning-budget-message"),
     ]
     for key, flag in flag_map:
         val = params.get(key)
@@ -67,6 +81,14 @@ def build_server_command(
             cmd.extend([flag, str(val)])
 
     kwargs = params.get("chat_template_kwargs")
+    reasoning_mode = str(params.get("reasoning") or "").strip().lower()
+    if isinstance(kwargs, dict):
+        kwargs = dict(kwargs)
+        # Prevent Qwen4 Jinja template conflict when --reasoning off/on overrides reasoning_effort
+        if reasoning_mode in ("off", "false", "0") and kwargs.get("reasoning_effort") not in (None, "off"):
+            kwargs.pop("reasoning_effort", None)
+        elif reasoning_mode in ("on", "true", "1") and kwargs.get("reasoning_effort") == "off":
+            kwargs.pop("reasoning_effort", None)
     if kwargs:
         kwargs_str = kwargs if isinstance(kwargs, str) else json.dumps(kwargs, ensure_ascii=False)
         cmd.extend(["--chat-template-kwargs", kwargs_str])

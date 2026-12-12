@@ -25,6 +25,7 @@ from .tunnel import (
 )
 
 CUSTOM_OPTION = "自定义 URL (Custom)"
+REASONING_EFFORT_AUTO = "跟随预设"
 TUNNEL_TAILSCALE = "Tailscale (直连组网，无8分钟超时)"
 TUNNEL_CLOUDFLARE = "Cloudflare Tunnel (HTTP/2)"
 
@@ -79,6 +80,24 @@ def render_config_ui() -> Dict[str, Any]:
     ctx_input = widgets.IntText(value=32768, description="上下文 (-c):", layout=widgets.Layout(width="240px"))
     moe_input = widgets.Text(value="", placeholder="留空表示不启用", description="CPU MoE:", layout=widgets.Layout(width="240px"))
     port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="200px"))
+    reasoning_effort_dropdown = widgets.Dropdown(
+        options=[REASONING_EFFORT_AUTO, "off", "low", "medium", "high", "xhigh"],
+        value=REASONING_EFFORT_AUTO,
+        description="思考强度:",
+        layout=widgets.Layout(width="220px"),
+    )
+    reasoning_budget_input = widgets.Text(
+        value="",
+        placeholder="如 4096 (-1 不限)",
+        description="思考预算:",
+        layout=widgets.Layout(width="240px"),
+    )
+    presence_penalty_input = widgets.Text(
+        value="",
+        placeholder="如 0.5 / 1.5",
+        description="重复惩罚:",
+        layout=widgets.Layout(width="220px"),
+    )
     drive_checkbox = widgets.Checkbox(value=False, description="使用 Google Drive 缓存模型")
 
     tunnel_dropdown = widgets.Dropdown(
@@ -136,6 +155,9 @@ def render_config_ui() -> Dict[str, Any]:
         "ctx_input": ctx_input,
         "moe_input": moe_input,
         "port_input": port_input,
+        "reasoning_effort_dropdown": reasoning_effort_dropdown,
+        "reasoning_budget_input": reasoning_budget_input,
+        "presence_penalty_input": presence_penalty_input,
         "drive_checkbox": drive_checkbox,
         "tunnel_dropdown": tunnel_dropdown,
         "ts_key_override": ts_key_override,
@@ -146,6 +168,7 @@ def render_config_ui() -> Dict[str, Any]:
     }
 
     selection_path = get_selection_file(runtime_cfg)
+    syncing_state = {"active": False}
 
     def _sync_tunnel_visibility() -> None:
         is_ts = tunnel_dropdown.value == TUNNEL_TAILSCALE
@@ -155,6 +178,9 @@ def render_config_ui() -> Dict[str, Any]:
     def _save_selection() -> None:
         choice = model_dropdown.value
         moe_raw = moe_input.value.strip()
+        budget_raw = reasoning_budget_input.value.strip()
+        penalty_raw = presence_penalty_input.value.strip()
+        effort_val = reasoning_effort_dropdown.value
         mode = "tailscale" if tunnel_dropdown.value == TUNNEL_TAILSCALE else "cloudflare"
         payload = {
             "model_name": choice,
@@ -163,6 +189,9 @@ def render_config_ui() -> Dict[str, Any]:
             "custom_mmproj_url": custom_mmproj_url.value.strip(),
             "ctx_size": int(ctx_input.value),
             "n_cpu_moe": int(moe_raw) if moe_raw else None,
+            "reasoning_effort": None if effort_val == REASONING_EFFORT_AUTO else effort_val,
+            "reasoning_budget": int(budget_raw) if budget_raw else None,
+            "presence_penalty": float(penalty_raw) if penalty_raw else None,
             "port": int(port_input.value),
             "use_google_drive": bool(drive_checkbox.value),
             "tunnel_mode": mode,
@@ -177,26 +206,46 @@ def render_config_ui() -> Dict[str, Any]:
         )
 
     def _sync_fields_from_selection(*_args) -> None:
-        choice = model_dropdown.value
-        ui_state["selected_model"] = choice
-        is_custom = choice == CUSTOM_OPTION
-        custom_box.layout.display = "flex" if is_custom else "none"
+        syncing_state["active"] = True
+        try:
+            choice = model_dropdown.value
+            ui_state["selected_model"] = choice
+            is_custom = choice == CUSTOM_OPTION
+            custom_box.layout.display = "flex" if is_custom else "none"
 
-        params = merge_model_params(models_cfg, None if is_custom else choice)
-        ctx_input.value = int(params.get("ctx_size") or 32768)
-        moe_val = params.get("n_cpu_moe")
-        moe_input.value = "" if moe_val is None else str(moe_val)
+            params = merge_model_params(models_cfg, None if is_custom else choice)
+            ctx_input.value = int(params.get("ctx_size") or 32768)
+            moe_val = params.get("n_cpu_moe")
+            moe_input.value = "" if moe_val is None else str(moe_val)
 
-        if is_custom:
-            desc_html.value = "<i>自定义模式：请在下方填写 GGUF 下载地址。</i>"
-        else:
-            desc = models_dict[choice].get("description", "")
-            has_mmproj = "是" if models_dict[choice].get("mmproj_url") else "否"
-            desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
+            budget_val = params.get("reasoning_budget")
+            reasoning_budget_input.value = "" if budget_val is None else str(budget_val)
+            penalty_val = params.get("presence_penalty")
+            presence_penalty_input.value = "" if penalty_val is None else str(penalty_val)
+
+            kwargs = params.get("chat_template_kwargs")
+            effort_val = kwargs.get("reasoning_effort") if isinstance(kwargs, dict) else None
+            if params.get("reasoning") == "off":
+                reasoning_effort_dropdown.value = "off"
+            elif effort_val in reasoning_effort_dropdown.options:
+                reasoning_effort_dropdown.value = effort_val
+            else:
+                reasoning_effort_dropdown.value = REASONING_EFFORT_AUTO
+
+            if is_custom:
+                desc_html.value = "<i>自定义模式：请在下方填写 GGUF 下载地址。</i>"
+            else:
+                desc = models_dict[choice].get("description", "")
+                has_mmproj = "是" if models_dict[choice].get("mmproj_url") else "否"
+                desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
+        finally:
+            syncing_state["active"] = False
 
         _save_selection()
 
     def _on_param_change(*_args) -> None:
+        if syncing_state["active"]:
+            return
         _sync_tunnel_visibility()
         _save_selection()
 
@@ -207,6 +256,9 @@ def render_config_ui() -> Dict[str, Any]:
         ctx_input,
         moe_input,
         port_input,
+        reasoning_effort_dropdown,
+        reasoning_budget_input,
+        presence_penalty_input,
         drive_checkbox,
         tunnel_dropdown,
         ts_hostname,
@@ -225,6 +277,7 @@ def render_config_ui() -> Dict[str, Any]:
             desc_html,
             custom_box,
             widgets.HBox([ctx_input, moe_input, port_input]),
+            widgets.HBox([reasoning_effort_dropdown, reasoning_budget_input, presence_penalty_input]),
             drive_checkbox,
             tunnel_dropdown,
             ts_box,
@@ -244,6 +297,24 @@ def render_config_ui() -> Dict[str, Any]:
     for idx, name in enumerate(model_names):
         print(f"  [{idx}] {name}")
     return ui_state
+
+
+def _apply_reasoning_overrides(
+    overrides: Dict[str, Any],
+    reasoning_effort: Optional[str],
+    reasoning_budget: Optional[Any],
+    presence_penalty: Optional[Any],
+) -> None:
+    """Populate reasoning/sampling overrides from persisted or live UI values."""
+    if reasoning_budget is not None and str(reasoning_budget).strip() != "":
+        overrides["reasoning_budget"] = int(reasoning_budget)
+    if presence_penalty is not None and str(presence_penalty).strip() != "":
+        overrides["presence_penalty"] = float(presence_penalty)
+    if reasoning_effort == "off":
+        overrides["reasoning"] = "off"
+    elif reasoning_effort and reasoning_effort != REASONING_EFFORT_AUTO:
+        overrides["reasoning"] = "auto"
+        overrides["chat_template_kwargs"] = {"reasoning_effort": reasoning_effort}
 
 
 def start_from_ui(
@@ -303,6 +374,12 @@ def start_from_ui(
             "ctx_size": int(saved_cfg.get("ctx_size", 32768)),
             "n_cpu_moe": saved_cfg.get("n_cpu_moe"),
         }
+        _apply_reasoning_overrides(
+            overrides,
+            saved_cfg.get("reasoning_effort"),
+            saved_cfg.get("reasoning_budget"),
+            saved_cfg.get("presence_penalty"),
+        )
         use_drive = bool(saved_cfg.get("use_google_drive", False))
         port = int(saved_cfg.get("port", 8188))
         domain_val = (saved_cfg.get("cf_domain_override") or "").strip() or None
@@ -316,6 +393,12 @@ def start_from_ui(
             "ctx_size": int(ui_state["ctx_input"].value),
             "n_cpu_moe": int(moe_raw) if moe_raw else None,
         }
+        _apply_reasoning_overrides(
+            overrides,
+            ui_state["reasoning_effort_dropdown"].value,
+            ui_state["reasoning_budget_input"].value,
+            ui_state["presence_penalty_input"].value,
+        )
         use_drive = bool(ui_state["drive_checkbox"].value)
         port = int(ui_state["port_input"].value)
         domain_val = ui_state["cf_domain_override"].value.strip() or None
