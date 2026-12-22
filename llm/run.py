@@ -64,6 +64,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", "-m", type=str, default=None, help="预设模型名称或编号（如 0 或 Qwen4-35B-A3B-UD-IQ3_XXS）")
     parser.add_argument("--model-url", action="append", default=[], help="自定义 GGUF 下载地址（分片模型可重复传入多次）")
     parser.add_argument("--mmproj-url", type=str, default=None, help="自定义多模态 mmproj 下载地址")
+    parser.add_argument("--draft-url", type=str, default=None, help="自定义投机解码草稿模型 (-md) 下载地址")
 
     # Dynamically register parameter override flags from PARAM_SPECS
     type_map = {"int": int, "float": float, "str": str, "choice": str}
@@ -160,13 +161,17 @@ def main(argv: Optional[list] = None) -> int:
 
     model_url = args.model_url if args.model_url else params.get("model_url")
     mmproj_url = args.mmproj_url if args.mmproj_url is not None else params.get("mmproj_url")
+    draft_url = args.draft_url if args.draft_url is not None else params.get("draft_url")
 
     runtime_info = setup_runtime(runtime_cfg, verify=not args.no_verify)
     models_dir = resolve_models_dir(runtime_cfg, use_google_drive=args.use_drive)
-    assets = download_model_assets(model_url, mmproj_url, models_dir)
+    assets = download_model_assets(model_url, mmproj_url, models_dir, draft_url=draft_url)
 
     if args.download_only:
-        print(f"[cli] 下载完成: model={assets['model_path']}, mmproj={assets['mmproj_path']}")
+        print(
+            f"[cli] 下载完成: model={assets['model_path']}, "
+            f"mmproj={assets['mmproj_path']}, draft={assets.get('draft_path')}"
+        )
         return 0
 
     server_cfg = runtime_cfg.get("server", {})
@@ -186,6 +191,7 @@ def main(argv: Optional[list] = None) -> int:
         params=params,
         host=host,
         port=port,
+        draft_path=assets.get("draft_path"),
     )
     server_proc = start_llama_server(
         cmd=cmd,

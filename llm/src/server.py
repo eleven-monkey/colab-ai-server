@@ -50,6 +50,7 @@ def build_server_command(
     params: dict,
     host: str = "127.0.0.1",
     port: int = 8188,
+    draft_path: Optional[Path] = None,
 ) -> List[str]:
     """Build llama-server CLI argument list from merged model parameters."""
     cmd = [
@@ -76,6 +77,9 @@ def build_server_command(
 
     if mmproj_path:
         cmd.extend(["--mmproj", str(mmproj_path)])
+
+    if draft_path:
+        cmd.extend(["-md", str(draft_path)])
 
     return cmd
 

@@ -452,12 +452,19 @@ def start_from_ui(
 
     model_url = custom_m_url if is_custom else params.get("model_url")
     mmproj_url = custom_mm_url if is_custom else params.get("mmproj_url")
+    draft_url = None if is_custom else params.get("draft_url")
 
     _print_flush(f"=== 选中模型: {choice} | 连接方式: {tunnel_mode} ===")
     cleanup_processes()
 
     models_dir = resolve_models_dir(runtime_cfg, use_google_drive=use_drive)
-    assets = download_model_assets(model_url, mmproj_url, models_dir, log=_print_flush)
+    assets = download_model_assets(
+        model_url,
+        mmproj_url,
+        models_dir,
+        log=_print_flush,
+        draft_url=draft_url,
+    )
 
     cmd = build_server_command(
         server_bin=Path(runtime_info["server_bin"]),
@@ -466,6 +473,7 @@ def start_from_ui(
         params=params,
         host=default_host,
         port=port,
+        draft_path=assets.get("draft_path"),
     )
     server_proc = start_llama_server(
         cmd=cmd,

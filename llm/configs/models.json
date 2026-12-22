@@ -93,6 +93,23 @@
         "--spec-type": "draft-mtp",
         "--spec-draft-n-max": 2
       }
+    },
+    "Muse-Glimmer-1.5-30B-Uncensored-IQ3_S_RCO (colab专用)": {
+      "description": "Muse-Glimmer-1.5-30B Uncensored (IQ3_S_RCO 10.6GB) + DFlash 草稿投机解码 (1.57GB) + mmproj 放 CPU (--no-mmproj-offload)；适合 Colab T4 15GB 显存",
+      "model_url": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF/resolve/main/Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf",
+      "mmproj_url": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF/resolve/main/mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf",
+      "draft_url": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF/resolve/main/dflash-Muse-Glimmer-1.5-30B-Q4_0.gguf",
+      "ctx_size": 32768,
+      "temp": 1.0,
+      "top_p": 0.95,
+      "top_k": 64,
+      "args": {
+        "--no-mmproj-offload": true,
+        "--load-mode": "mmap",
+        "--spec-type": "draft-dflash",
+        "--spec-draft-n-max": 8,
+        "-ub": 512
+      }
     }
   }
 }

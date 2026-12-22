@@ -104,10 +104,11 @@ def download_model_assets(
     mmproj_url: Optional[str],
     dest_dir: Path,
     log: LogFn = print,
+    draft_url: Optional[str] = None,
 ) -> dict:
-    """Download model GGUF (single or sharded list) and optional mmproj file.
+    """Download model GGUF (single or sharded list), optional mmproj, and optional draft model.
 
-    Returns dict with 'model_path' (first shard if sharded) and 'mmproj_path'.
+    Returns dict with 'model_path' (first shard if sharded), 'mmproj_path', and 'draft_path'.
     """
     hf_token = get_hf_token()
     urls = [model_url] if isinstance(model_url, str) else list(model_url)
@@ -119,8 +120,12 @@ def download_model_assets(
     mmproj_path = None
     if mmproj_url and mmproj_url.strip():
         mmproj_path = _download_single(mmproj_url.strip(), dest_dir, hf_token=hf_token, log=log)
+    draft_path = None
+    if draft_url and draft_url.strip():
+        draft_path = _download_single(draft_url.strip(), dest_dir, hf_token=hf_token, log=log)
 
     return {
         "model_path": downloaded_shards[0],
         "mmproj_path": mmproj_path,
+        "draft_path": draft_path,
     }

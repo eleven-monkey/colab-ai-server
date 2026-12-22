@@ -175,6 +175,7 @@ META_KEYS = frozenset({
     "extends",
     "model_url",
     "mmproj_url",
+    "draft_url",
     "ui_params",
     "capabilities",
 })
@@ -347,6 +348,8 @@ def format_model_summary(name: str, params: dict) -> str:
     ctx = params.get("ctx_size", 32768)
     has_mmproj = "是" if params.get("mmproj_url") else "否"
     tags = [f"ctx={ctx}", f"mmproj={has_mmproj}"]
+    if params.get("draft_url"):
+        tags.append("draft=是")
     if params.get("reasoning") == "off":
         tags.append("thinking=off")
     elif params.get("reasoning_budget") is not None:
