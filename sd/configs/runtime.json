@@ -1,7 +1,8 @@
 {
   "sd_cpp": {
     "server_url": "https://github.com/chevaanimation-beep/colab-wheel-actions/releases/download/sd-cpp-v1.0.5/sd-server",
-    "cli_url": "https://github.com/chevaanimation-beep/colab-wheel-actions/releases/download/sd-cpp-v1.0.5/sd-cli"
+    "cli_url": "https://github.com/chevaanimation-beep/colab-wheel-actions/releases/download/sd-cpp-v1.0.5/sd-cli",
+    "cudart_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13598/cudart-llama-b13598-bin-ubuntu-cuda-12.8-x64.tar.gz"
   },
   "storage": {
     "local_models_dir": "/content/models",

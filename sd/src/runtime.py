@@ -7,9 +7,11 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
+import zipfile
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 
 def load_runtime_config(config_path: Optional[Path] = None) -> dict:
@@ -97,24 +99,103 @@ def _ensure_binary(url: str, binary_name: str, runtime_dir: Path) -> Path:
     return target.resolve()
 
 
+def _extract_archive(archive_path: Path, target_dir: Path) -> None:
+    """Extract .tar.gz/.tgz/.tar.bz2 or .zip archive into target_dir."""
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    name = archive_path.name.lower()
+    if name.endswith((".tar.gz", ".tgz")):
+        with tarfile.open(archive_path, "r:gz") as tar:
+            tar.extractall(path=target_dir)
+    elif name.endswith(".tar.bz2"):
+        with tarfile.open(archive_path, "r:bz2") as tar:
+            tar.extractall(path=target_dir)
+    elif name.endswith(".zip"):
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            zf.extractall(path=target_dir)
+    else:
+        raise ValueError(f"Unsupported archive format: {archive_path.name}")
+
+
+def _ensure_component(url: str, component_name: str, runtime_dir: Path) -> Path:
+    """Download and extract a runtime component archive (e.g. cudart) if missing or URL changed."""
+    downloads_dir = runtime_dir / "downloads"
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+
+    extract_dir = runtime_dir / component_name
+    marker_file = extract_dir / ".source_url"
+
+    if extract_dir.exists() and marker_file.exists():
+        if marker_file.read_text(encoding="utf-8").strip() == url.strip():
+            print(f"[runtime] {component_name} 已是最新配置，跳过下载。")
+            return extract_dir
+
+    filename = url.rstrip("/").split("/")[-1] or f"{component_name}.tar.gz"
+    archive_path = downloads_dir / filename
+
+    print(f"[runtime] 正在下载 {component_name}: {url}")
+    if shutil.which("wget"):
+        subprocess.run(["wget", "-q", "--show-progress", "-c", url, "-O", str(archive_path)], check=True)
+    else:
+        urllib.request.urlretrieve(url, archive_path)
+
+    print(f"[runtime] 正在解压 {filename} -> {extract_dir}")
+    _extract_archive(archive_path, extract_dir)
+    marker_file.write_text(url.strip(), encoding="utf-8")
+    return extract_dir
+
+
+def find_library_dirs(root_dirs: List[Path]) -> List[Path]:
+    """Recursively find all directories containing shared library (.so*) files."""
+    lib_dirs = set()
+    for root in root_dirs:
+        if not root.exists():
+            continue
+        for path in root.rglob("*.so*"):
+            if path.is_file() or path.is_symlink():
+                lib_dirs.add(path.parent.resolve())
+    return sorted(lib_dirs)
+
+
 def setup_runtime(runtime_cfg: Optional[dict] = None, verify: bool = True) -> Dict[str, object]:
-    """Ensure sd-server is installed, NVIDIA libs are registered, and return runtime paths."""
+    """Ensure sd-server and CUDA 12 runtime libraries are installed and return runtime paths."""
     cfg = runtime_cfg or load_runtime_config()
     print_environment_info()
-    ld_library_path = register_nvidia_python_libs()
+    nvidia_ld = register_nvidia_python_libs()
 
     runtime_dir = Path(cfg["storage"]["runtime_dir"])
     sd_cfg = cfg["sd_cpp"]
     server_url = sd_cfg["server_url"]
+    cudart_url = str(sd_cfg.get("cudart_url") or "").strip()
 
     server_bin = _ensure_binary(server_url, "sd-server", runtime_dir)
 
+    extra_lib_dirs: List[Path] = []
+    if cudart_url:
+        cudart_root = _ensure_component(cudart_url, "cudart", runtime_dir)
+        extra_lib_dirs = find_library_dirs([cudart_root])
+        print(f"[runtime] 已发现 {len(extra_lib_dirs)} 个 cudart 动态库目录。")
+
+    ld_parts = [str(d) for d in extra_lib_dirs]
+    if nvidia_ld:
+        for part in nvidia_ld.split(":"):
+            if part and part not in ld_parts:
+                ld_parts.append(part)
+    full_ld = ":".join(ld_parts)
+    if full_ld:
+        os.environ["LD_LIBRARY_PATH"] = full_ld
+
     if verify:
         env = os.environ.copy()
-        if ld_library_path:
-            env["LD_LIBRARY_PATH"] = ld_library_path
+        if full_ld:
+            env["LD_LIBRARY_PATH"] = full_ld
         res = subprocess.run([str(server_bin), "--help"], env=env, capture_output=True, text=True)
-        head = ((res.stdout or "") + "\n" + (res.stderr or "")).strip().splitlines()[:2]
+        combined = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+        if res.returncode != 0 and "error while loading shared libraries" in combined:
+            raise RuntimeError(f"sd-server 缺少动态库，请检查 cudart_url 配置:\n{combined}")
+        head = combined.splitlines()[:2]
         print(f"[runtime] sd-server 就绪: {server_bin}")
         if head:
             print(f"[runtime] 自检输出: {' | '.join(h.strip() for h in head if h.strip())}")
@@ -122,5 +203,6 @@ def setup_runtime(runtime_cfg: Optional[dict] = None, verify: bool = True) -> Di
     return {
         "server_bin": server_bin,
         "runtime_dir": runtime_dir,
-        "ld_library_path": ld_library_path,
+        "lib_dirs": extra_lib_dirs,
+        "ld_library_path": full_ld,
     }
