@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD.cpp 本地生图客户端</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --panel-2: #1f2430;
+      --border: #2c3345;
+      --text: #e6e9f0;
+      --muted: #94a0b8;
+      --accent: #5b8cff;
+      --accent-hover: #4778f5;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.2s;
+    }
+    .brand-dot.online { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .brand-dot.error { background: var(--err); }
+
+    .conn-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      max-width: 760px;
+      justify-content: flex-end;
+    }
+    .conn-bar input {
+      flex: 1;
+      min-width: 240px;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: 400px 1fr;
+      gap: 18px;
+      padding: 18px 20px;
+      max-width: 1520px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 12px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    textarea {
+      resize: vertical;
+      min-height: 120px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+    }
+    textarea.neg { min-height: 64px; }
+
+    .field { margin-bottom: 14px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 10px;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: #252b3b;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      padding: 11px 16px;
+      width: 100%;
+      font-size: 15px;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    button.chip {
+      padding: 4px 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .status-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      margin-bottom: 8px;
+    }
+    .status-msg { color: var(--text); }
+    .status-msg.err { color: var(--err); }
+    .status-msg.ok { color: var(--ok); }
+    .status-meta { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #0d1017;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #5b8cff, #38bdf8);
+      transition: width 0.25s ease;
+    }
+    .progress-bar.indeterminate {
+      width: 35%;
+      animation: slide 1.3s ease-in-out infinite;
+    }
+    @keyframes slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+
+    .preview-area {
+      min-height: 440px;
+      background: #0b0d13;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .preview-area img {
+      max-width: 100%;
+      max-height: 70vh;
+      object-fit: contain;
+      display: block;
+    }
+    .preview-placeholder {
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 24px;
+    }
+
+    .preview-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .action-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .model-badge {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 10px;
+    }
+
+    .history {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .history-item {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: pointer;
+      background: #0b0d13;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .history-item:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .history-item img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      display: block;
+    }
+    .history-caption {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 4px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="statusDot" class="brand-dot"></span>
+      <span>SD.cpp 本地生图客户端</span>
+      <span id="modelBadge" class="model-badge">未连接</span>
+    </div>
+    <div class="conn-bar">
+      <input
+        id="apiBaseUrl"
+        type="url"
+        placeholder="输入 Colab / Kaggle 暴露的 API 地址，如 https://xxx.trycloudflare.com"
+      />
+      <button id="checkHealthBtn">测试连接</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 左侧参数控制面板 -->
+    <section class="card">
+      <h2 class="section-title">生成参数</h2>
+
+      <div class="field">
+        <label for="apiMode">接口模式</label>
+        <select id="apiMode">
+          <option value="async">异步轮询 + 降噪步数 (/tasks，推荐 Cloudflare)</option>
+          <option value="openai">OpenAI 兼容 + 心跳保活 (/v1/images/generations)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="prompt">正向提示词（支持普通文本或 JSON 布局提示词）</label>
+        <textarea id="prompt" placeholder="描述你想生成的画面，或粘贴 MOSS-Image JSON 提示词..."></textarea>
+      </div>
+
+      <div class="field">
+        <label for="negativePrompt">反向提示词（可选）</label>
+        <textarea id="negativePrompt" class="neg" placeholder="low quality, blurry, watermark..."></textarea>
+      </div>
+
+      <div class="field">
+        <div class="grid-2">
+          <div>
+            <label for="width">宽度 (16 的倍数)</label>
+            <input id="width" type="number" min="256" max="2048" step="16" value="1024" />
+          </div>
+          <div>
+            <label for="height">高度 (16 的倍数)</label>
+            <input id="height" type="number" min="256" max="2048" step="16" value="1024" />
+          </div>
+        </div>
+        <div class="presets">
+          <button type="button" class="chip" data-size="1024x1024">1:1 (1024)</button>
+          <button type="button" class="chip" data-size="1472x1024">MOSS (1472×1024)</button>
+          <button type="button" class="chip" data-size="1536x864">16:9 (1536×864)</button>
+          <button type="button" class="chip" data-size="864x1536">9:16 (864×1536)</button>
+          <button type="button" class="chip" data-size="1152x896">4:3 (1152×896)</button>
+        </div>
+      </div>
+
+      <div class="field grid-3">
+        <div>
+          <label for="steps">步数 (Steps)</label>
+          <input id="steps" type="number" min="1" max="100" step="1" value="8" />
+        </div>
+        <div>
+          <label for="cfgScale">CFG Scale</label>
+          <input id="cfgScale" type="number" min="0" max="20" step="0.5" value="1.0" />
+        </div>
+        <div>
+          <label for="seed">种子 (-1 随机)</label>
+          <input id="seed" type="number" min="-1" step="1" value="-1" />
+        </div>
+      </div>
+
+      <button id="generateBtn" class="primary">开始生成图片</button>
+    </section>
+
+    <!-- 右侧进度、预览与历史记录 -->
+    <section class="card">
+      <div class="status-box">
+        <div class="status-row">
+          <span id="statusMsg" class="status-msg">就绪：请输入 API 地址并开始生图。</span>
+          <span id="statusMeta" class="status-meta">0.0s</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <div id="previewArea" class="preview-area">
+        <div class="preview-placeholder">生成的图片将显示在这里</div>
+      </div>
+
+      <div class="preview-actions">
+        <div class="action-group">
+          <button id="downloadBtn" disabled>下载 PNG</button>
+          <button id="copyPromptBtn" disabled>复制提示词</button>
+        </div>
+        <span id="imageInfo" class="status-meta"></span>
+      </div>
+
+      <div style="margin-top: 20px;">
+        <h2 class="section-title">本次会话历史</h2>
+        <div id="historyGrid" class="history"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "sd_web_client_settings_v1";
+
+    const els = {
+      apiBaseUrl: document.getElementById("apiBaseUrl"),
+      checkHealthBtn: document.getElementById("checkHealthBtn"),
+      statusDot: document.getElementById("statusDot"),
+      modelBadge: document.getElementById("modelBadge"),
+      apiMode: document.getElementById("apiMode"),
+      prompt: document.getElementById("prompt"),
+      negativePrompt: document.getElementById("negativePrompt"),
+      width: document.getElementById("width"),
+      height: document.getElementById("height"),
+      steps: document.getElementById("steps"),
+      cfgScale: document.getElementById("cfgScale"),
+      seed: document.getElementById("seed"),
+      generateBtn: document.getElementById("generateBtn"),
+      statusMsg: document.getElementById("statusMsg"),
+      statusMeta: document.getElementById("statusMeta"),
+      progressBar: document.getElementById("progressBar"),
+      previewArea: document.getElementById("previewArea"),
+      downloadBtn: document.getElementById("downloadBtn"),
+      copyPromptBtn: document.getElementById("copyPromptBtn"),
+      imageInfo: document.getElementById("imageInfo"),
+      historyGrid: document.getElementById("historyGrid"),
+    };
+
+    let currentImageDataUrl = "";
+    let currentPromptUsed = "";
+    let timerHandle = null;
+    let isGenerating = false;
+    let sizeMultiple = 16;
+    const historyItems = [];
+
+    function normalizeBaseUrl(raw) {
+      return (raw || "").trim().replace(/\/+$/, "");
+    }
+
+    function roundToMultiple(val, mult) {
+      const n = Math.max(mult, parseInt(val, 10) || 1024);
+      return Math.floor(n / mult) * mult;
+    }
+
+    function saveSettings() {
+      const payload = {
+        apiBaseUrl: normalizeBaseUrl(els.apiBaseUrl.value),
+        apiMode: els.apiMode.value,
+        width: els.width.value,
+        height: els.height.value,
+        steps: els.steps.value,
+        cfgScale: els.cfgScale.value,
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (_) {}
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (data.apiBaseUrl) els.apiBaseUrl.value = data.apiBaseUrl;
+        if (data.apiMode) els.apiMode.value = data.apiMode;
+        if (data.width) els.width.value = data.width;
+        if (data.height) els.height.value = data.height;
+        if (data.steps) els.steps.value = data.steps;
+        if (data.cfgScale) els.cfgScale.value = data.cfgScale;
+      } catch (_) {}
+    }
+
+    function setStatus(msg, type = "", progress = null, indeterminate = false) {
+      els.statusMsg.textContent = msg;
+      els.statusMsg.className = "status-msg" + (type ? ` ${type}` : "");
+      els.progressBar.className = "progress-bar" + (indeterminate ? " indeterminate" : "");
+      if (indeterminate) {
+        els.progressBar.style.width = "";
+      } else if (typeof progress === "number") {
+        els.progressBar.style.width = `${Math.max(0, Math.min(100, progress))}%`;
+      }
+    }
+
+    function startTimer() {
+      stopTimer();
+      const startAt = Date.now();
+      els.statusMeta.textContent = "0.0s";
+      timerHandle = setInterval(() => {
+        const elapsed = ((Date.now() - startAt) / 1000).toFixed(1);
+        els.statusMeta.textContent = `${elapsed}s`;
+      }, 250);
+    }
+
+    function stopTimer() {
+      if (timerHandle) {
+        clearInterval(timerHandle);
+        timerHandle = null;
+      }
+    }
+
+    function showImage(b64, metaText, promptText) {
+      currentImageDataUrl = `data:image/png;base64,${b64}`;
+      currentPromptUsed = promptText || "";
+      els.previewArea.innerHTML = "";
+      const img = document.createElement("img");
+      img.src = currentImageDataUrl;
+      img.alt = "Generated image";
+      els.previewArea.appendChild(img);
+      els.downloadBtn.disabled = false;
+      els.copyPromptBtn.disabled = !currentPromptUsed;
+      els.imageInfo.textContent = metaText || "";
+    }
+
+    function addToHistory(item) {
+      historyItems.unshift(item);
+      if (historyItems.length > 24) historyItems.pop();
+      els.historyGrid.innerHTML = "";
+      for (const h of historyItems) {
+        const card = document.createElement("div");
+        card.className = "history-item";
+        card.title = h.prompt;
+        card.innerHTML = `<img src="data:image/png;base64,${h.b64}" alt="history" /><div class="history-caption">${h.meta}</div>`;
+        card.addEventListener("click", () => {
+          showImage(h.b64, h.meta, h.prompt);
+          els.prompt.value = h.prompt;
+          els.width.value = h.width;
+          els.height.value = h.height;
+          els.steps.value = h.steps;
+          els.cfgScale.value = h.cfgScale;
+        });
+        els.historyGrid.appendChild(card);
+      }
+    }
+
+    async function checkHealth() {
+      const base = normalizeBaseUrl(els.apiBaseUrl.value);
+      if (!base) {
+        setStatus("请先输入 API 地址。", "err", 0);
+        return;
+      }
+      saveSettings();
+      els.checkHealthBtn.disabled = true;
+      setStatus("正在测试连接...", "", 0, true);
+      try {
+        const resp = await fetch(`${base}/health`, { method: "GET" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        els.statusDot.className = "brand-dot online";
+        const modelLabel = data.model || "已连接";
+        els.modelBadge.textContent = modelLabel;
+        if (data.defaults) {
+          if (data.defaults.width) els.width.value = data.defaults.width;
+          if (data.defaults.height) els.height.value = data.defaults.height;
+          if (data.defaults.steps) els.steps.value = data.defaults.steps;
+          if (data.defaults.cfg_scale !== undefined) els.cfgScale.value = data.defaults.cfg_scale;
+          if (data.defaults.size_multiple) sizeMultiple = data.defaults.size_multiple;
+          saveSettings();
+        }
+        setStatus(`连接成功！当前模型: ${modelLabel}（心跳间隔 ${data.heartbeat_interval || "-"}s）`, "ok", 100);
+      } catch (err) {
+        els.statusDot.className = "brand-dot error";
+        els.modelBadge.textContent = "连接失败";
+        setStatus(`连接失败: ${err.message}（如使用 OpenAI 直连且无 /health，可忽略并直接尝试生图）`, "err", 0);
+      } finally {
+        els.checkHealthBtn.disabled = false;
+      }
+    }
+
+    async function generateAsync(base, params) {
+      setStatus("正在提交异步任务 (/tasks)...", "", 5, true);
+      const createResp = await fetch(`${base}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      if (!createResp.ok) {
+        throw new Error(`提交任务失败: HTTP ${createResp.status} ${await createResp.text()}`);
+      }
+      const created = await createResp.json();
+      const taskId = created.task_id;
+      if (!taskId) throw new Error("服务端未返回 task_id");
+
+      setStatus(`任务已提交 (${taskId.slice(0, 8)})，等待开始...`, "", 5, true);
+
+      while (true) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const pollResp = await fetch(`${base}/tasks/${taskId}`, { method: "GET" });
+        if (!pollResp.ok) {
+          throw new Error(`轮询失败: HTTP ${pollResp.status}`);
+        }
+        const task = await pollResp.json();
+        if (task.status === "completed") {
+          return { b64: task.result, elapsed: task.elapsed_seconds };
+        }
+        if (task.status === "failed") {
+          throw new Error(task.error || task.message || "生成失败");
+        }
+        const pct = typeof task.progress === "number" && task.progress > 0 ? task.progress : null;
+        const msg = task.message || `生成中 (${task.step || 0}/${task.total_steps || params.steps})...`;
+        setStatus(msg, "", pct ?? 10, pct === null);
+      }
+    }
+
+    async function generateOpenAI(base, params) {
+      setStatus("已发送 /v1/images/generations（等待心跳保活响应）...", "", 10, true);
+      const startedAt = Date.now();
+      const resp = await fetch(`${base}/v1/images/generations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: params.prompt,
+          negative_prompt: params.negative_prompt,
+          n: 1,
+          size: `${params.width}x${params.height}`,
+          steps: params.steps,
+          cfg_scale: params.cfg_scale,
+          seed: params.seed,
+          response_format: "b64_json",
+        }),
+      });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+      }
+      const data = await resp.json();
+      if (data.error) {
+        throw new Error(data.error.message || JSON.stringify(data.error));
+      }
+      const b64 = data?.data?.[0]?.b64_json;
+      if (!b64) throw new Error("响应中未找到 data[0].b64_json");
+      return { b64, elapsed: ((Date.now() - startedAt) / 1000).toFixed(1) };
+    }
+
+    async function handleGenerate() {
+      if (isGenerating) return;
+      const base = normalizeBaseUrl(els.apiBaseUrl.value);
+      const promptText = els.prompt.value.trim();
+      if (!base) {
+        setStatus("请先在右上角填写 API 地址。", "err", 0);
+        return;
+      }
+      if (!promptText) {
+        setStatus("请先输入提示词。", "err", 0);
+        return;
+      }
+
+      const w = roundToMultiple(els.width.value, sizeMultiple);
+      const h = roundToMultiple(els.height.value, sizeMultiple);
+      els.width.value = w;
+      els.height.value = h;
+      saveSettings();
+
+      const params = {
+        prompt: promptText,
+        negative_prompt: els.negativePrompt.value.trim(),
+        width: w,
+        height: h,
+        steps: Math.max(1, parseInt(els.steps.value, 10) || 8),
+        cfg_scale: parseFloat(els.cfgScale.value) || 1.0,
+        seed: parseInt(els.seed.value, 10) || -1,
+        size_multiple: sizeMultiple,
+      };
+
+      isGenerating = true;
+      els.generateBtn.disabled = true;
+      els.generateBtn.textContent = "生成中...";
+      startTimer();
+
+      try {
+        const res = els.apiMode.value === "async"
+          ? await generateAsync(base, params)
+          : await generateOpenAI(base, params);
+        const meta = `${w}×${h} · ${params.steps}步 · CFG ${params.cfg_scale} · ${res.elapsed || "-"}s`;
+        showImage(res.b64, meta, promptText);
+        addToHistory({
+          b64: res.b64,
+          meta,
+          prompt: promptText,
+          width: w,
+          height: h,
+          steps: params.steps,
+          cfgScale: params.cfg_scale,
+        });
+        setStatus(`生成完成！（耗时 ${res.elapsed || "-"}s）`, "ok", 100);
+      } catch (err) {
+        setStatus(`生成失败: ${err.message}`, "err", 0);
+      } finally {
+        stopTimer();
+        isGenerating = false;
+        els.generateBtn.disabled = false;
+        els.generateBtn.textContent = "开始生成图片";
+      }
+    }
+
+    document.querySelectorAll("[data-size]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const [w, h] = btn.dataset.size.split("x");
+        els.width.value = w;
+        els.height.value = h;
+        saveSettings();
+      });
+    });
+
+    els.checkHealthBtn.addEventListener("click", checkHealth);
+    els.generateBtn.addEventListener("click", handleGenerate);
+    els.downloadBtn.addEventListener("click", () => {
+      if (!currentImageDataUrl) return;
+      const a = document.createElement("a");
+      a.href = currentImageDataUrl;
+      a.download = `sd-output-${Date.now()}.png`;
+      a.click();
+    });
+    els.copyPromptBtn.addEventListener("click", async () => {
+      if (!currentPromptUsed) return;
+      try {
+        await navigator.clipboard.writeText(currentPromptUsed);
+        setStatus("提示词已复制到剪贴板。", "ok");
+      } catch (_) {
+        setStatus("复制失败，请手动选中复制。", "err");
+      }
+    });
+
+    [els.apiBaseUrl, els.apiMode, els.width, els.height, els.steps, els.cfgScale].forEach((el) => {
+      el.addEventListener("change", saveSettings);
+    });
+
+    loadSettings();
+  </script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{
+  "defaults": {
+    "steps": 8,
+    "cfg_scale": 1.0,
+    "width": 1024,
+    "height": 1024,
+    "extra_args": [],
+    "args": {}
+  },
+  "models": {
+    "MOSS-Image-SFT-UD-Q4_K_XL": {
+      "description": "MOSS-Image-SFT (Q4_K_XL) + Qwen3.5-9B + FLUX.2 VAE + 外部 tokenizer（支持精确文字排版与 bbox 布局）",
+      "diffusion_model_url": "https://huggingface.co/unsloth/MOSS-Image-SFT-GGUF/resolve/main/MOSS-Image-SFT-UD-Q4_K_XL.gguf",
+      "llm_url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+      "vae_url": "https://huggingface.co/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors",
+      "tokenizer_url": "https://huggingface.co/unsloth/MOSS-Image-SFT-FP8/resolve/main/tokenizer/tokenizer.json",
+      "diffusion_model_filename": "MOSS-Image-SFT-UD-Q4_K_XL.gguf",
+      "llm_filename": "Qwen3.5-9B-Q4_K_M.gguf",
+      "vae_filename": "flux2_ae.safetensors",
+      "tokenizer_filename": "tokenizer_qwen3.5.json",
+      "steps": 8,
+      "cfg_scale": 3.0,
+      "width": 1472,
+      "height": 1024,
+      "size_multiple": 16,
+      "args": {}
+    },
+    "Krea-2-Turbo-Q4_K_M": {
+      "description": "Krea-2 Turbo (Q4_K_M) + Qwen3-VL-4B-Instruct + Wan 2.1 VAE（参考 sdcpp_krea2.ipynb，电影感写实出图）",
+      "diffusion_model_url": "https://huggingface.co/vantagewithai/Krea-2-Turbo-GGUF/resolve/main/krea2_turbo-Q4_K_M.gguf",
+      "llm_url": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+      "vae_url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors",
+      "tokenizer_url": "",
+      "diffusion_model_filename": "krea2_turbo-Q4_K_M.gguf",
+      "llm_filename": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+      "vae_filename": "wan_2.1_vae.safetensors",
+      "steps": 8,
+      "cfg_scale": 1.0,
+      "width": 1536,
+      "height": 864,
+      "size_multiple": 16,
+      "args": {
+        "--diffusion-fa": true,
+        "--rng": "cpu",
+        "--backend": "cuda0",
+        "--params-backend": "disk"
+      }
+    }
+  }
+}

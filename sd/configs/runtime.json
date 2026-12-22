@@ -1,0 +1,19 @@
+{
+  "sd_cpp": {
+    "server_url": "https://github.com/chevaanimation-beep/colab-wheel-actions/releases/download/sd-cpp-v1.0.5/sd-server",
+    "cli_url": "https://github.com/chevaanimation-beep/colab-wheel-actions/releases/download/sd-cpp-v1.0.5/sd-cli"
+  },
+  "storage": {
+    "local_models_dir": "/content/models",
+    "drive_models_dir": "/content/drive/MyDrive/ai-colab-cache/models",
+    "runtime_dir": "/content/runtime"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "internal_port": 1234,
+    "port": 8188,
+    "startup_timeout": 300,
+    "generation_timeout": 1800,
+    "heartbeat_interval": 10
+  }
+}
