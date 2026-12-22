@@ -5,22 +5,23 @@ import copy
 import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional
 
 LLM_DIR = Path(__file__).resolve().parent
 if str(LLM_DIR) not in sys.path:
     sys.path.insert(0, str(LLM_DIR))
 
 from src.downloader import download_model_assets, resolve_models_dir  # noqa: E402
-from src.runtime import load_runtime_config, setup_runtime  # noqa: E402
-from src.secrets_helper import get_tailscale_authkey  # noqa: E402
-from src.server import (  # noqa: E402
-    build_server_command,
-    cleanup_processes,
+from src.models import (  # noqa: E402
+    PARAM_SPECS,
+    format_model_summary,
     load_models_config,
     merge_model_params,
-    start_llama_server,
+    parse_kv_overrides,
 )
+from src.runtime import load_runtime_config, setup_runtime  # noqa: E402
+from src.secrets_helper import get_tailscale_authkey  # noqa: E402
+from src.server import build_server_command, cleanup_processes, start_llama_server  # noqa: E402
 from src.tunnel import (  # noqa: E402
     start_tailscale_tunnel,
     start_tunnel,
@@ -47,11 +48,10 @@ def _resolve_model_choice(models_cfg: dict, model_arg: Optional[str]) -> Optiona
 def _print_models_list(models_cfg: dict) -> None:
     models = models_cfg.get("models", {})
     print("可用预设模型列表:")
-    for idx, (name, info) in enumerate(models.items()):
-        ctx = info.get("ctx_size", models_cfg.get("defaults", {}).get("ctx_size", 32768))
-        has_mmproj = "是" if info.get("mmproj_url") else "否"
-        desc = info.get("description", "")
-        print(f"  [{idx}] {name} (ctx={ctx}, mmproj={has_mmproj})")
+    for idx, name in enumerate(models.keys()):
+        params = merge_model_params(models_cfg, name)
+        desc = params.get("description", "")
+        print(f"  [{idx}] {format_model_summary(name, params)}")
         if desc:
             print(f"      {desc}")
 
@@ -64,9 +64,38 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", "-m", type=str, default=None, help="预设模型名称或编号（如 0 或 Qwen4-35B-A3B-UD-IQ3_XXS）")
     parser.add_argument("--model-url", action="append", default=[], help="自定义 GGUF 下载地址（分片模型可重复传入多次）")
     parser.add_argument("--mmproj-url", type=str, default=None, help="自定义多模态 mmproj 下载地址")
-    parser.add_argument("--ctx-size", "-c", type=int, default=None, help="覆盖上下文长度 (-c)")
-    parser.add_argument("--n-cpu-moe", type=int, default=None, help="覆盖 --n-cpu-moe 参数")
-    parser.add_argument("--reasoning-budget", type=int, default=None, help="限制单次思考最大 token 数（如 3072；0 关闭，-1 不限）")
+
+    # Dynamically register parameter override flags from PARAM_SPECS
+    type_map = {"int": int, "float": float, "str": str, "choice": str}
+    for spec in PARAM_SPECS:
+        if not spec.cli_flags:
+            continue
+        kwargs: Dict[str, Any] = {
+            "dest": spec.key,
+            "default": None,
+            "help": spec.help_text or f"覆盖 {spec.flag} 参数",
+        }
+        if spec.choices:
+            kwargs["choices"] = list(spec.choices)
+        else:
+            kwargs["type"] = type_map.get(spec.value_type, str)
+        parser.add_argument(*spec.cli_flags, **kwargs)
+
+    parser.add_argument("--reasoning-effort", type=str, default=None, help="覆盖思考强度（如 xhigh/high/medium/low/off）")
+    parser.add_argument(
+        "--set",
+        dest="set_overrides",
+        action="append",
+        default=[],
+        help="通用参数覆盖 key=value（可重复传入，支持任意 models.json 字段）",
+    )
+    parser.add_argument(
+        "--extra-arg",
+        dest="extra_args",
+        action="append",
+        default=[],
+        help="附加 llama-server 原始参数（可重复传入）",
+    )
     parser.add_argument("--host", type=str, default=None, help="服务监听地址（默认 127.0.0.1）")
     parser.add_argument("--port", "-p", type=int, default=None, help="服务监听端口（默认 8188）")
     parser.add_argument(
@@ -114,15 +143,21 @@ def main(argv: Optional[list] = None) -> int:
         storage["runtime_dir"] = str((Path.cwd() / "runtime").resolve())
 
     model_name = _resolve_model_choice(models_cfg, args.model)
-    overrides = {}
-    if args.ctx_size is not None:
-        overrides["ctx_size"] = args.ctx_size
-    if args.n_cpu_moe is not None:
-        overrides["n_cpu_moe"] = args.n_cpu_moe
-    if args.reasoning_budget is not None:
-        overrides["reasoning_budget"] = args.reasoning_budget
+    overrides: Dict[str, Any] = {}
+    for spec in PARAM_SPECS:
+        if spec.cli_flags:
+            val = getattr(args, spec.key, None)
+            if val is not None:
+                overrides[spec.key] = val
+    if args.reasoning_effort is not None:
+        overrides["chat_template_kwargs"] = {"reasoning_effort": args.reasoning_effort}
+    if args.set_overrides:
+        overrides.update(parse_kv_overrides(args.set_overrides))
 
     params = merge_model_params(models_cfg, model_name, overrides=overrides)
+    if args.extra_args:
+        params["extra_args"] = list(params.get("extra_args") or []) + list(args.extra_args)
+
     model_url = args.model_url if args.model_url else params.get("model_url")
     mmproj_url = args.mmproj_url if args.mmproj_url is not None else params.get("mmproj_url")
 

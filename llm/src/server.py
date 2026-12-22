@@ -6,31 +6,41 @@ import socket
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Any, Callable, List, Optional
+
+from .models import (
+    PARAM_SPECS,
+    load_models_config,
+    merge_model_params,
+    normalize_chat_template_kwargs,
+)
 
 LogFn = Callable[[str], None]
 
+__all__ = [
+    "load_models_config",
+    "merge_model_params",
+    "build_server_command",
+    "cleanup_processes",
+    "start_llama_server",
+]
 
-def load_models_config(config_path: Optional[Path] = None) -> dict:
-    """Load models.json configuration."""
-    if config_path is None:
-        config_path = Path(__file__).resolve().parent.parent / "configs" / "models.json"
-    with open(config_path, "r", encoding="utf-8") as f:
-        return json.load(f)
 
-
-def merge_model_params(models_cfg: dict, model_name: Optional[str], overrides: Optional[dict] = None) -> dict:
-    """Merge defaults, model-specific config, and runtime UI overrides."""
-    merged = dict(models_cfg.get("defaults", {}))
-    if model_name and model_name in models_cfg.get("models", {}):
-        model_entry = models_cfg["models"][model_name]
-        for k, v in model_entry.items():
-            if v is not None:
-                merged[k] = v
-    if overrides:
-        for k, v in overrides.items():
-            merged[k] = v
-    return merged
+def _append_args_dict(cmd: List[str], args_dict: Any) -> None:
+    """Append structured {flag: value} CLI arguments to cmd."""
+    if not isinstance(args_dict, dict):
+        return
+    for flag, val in args_dict.items():
+        if val is None or val is False:
+            continue
+        if val is True:
+            cmd.append(str(flag))
+        elif isinstance(val, list):
+            for item in val:
+                if item is not None and str(item).strip() != "":
+                    cmd.extend([str(flag), str(item)])
+        elif str(val).strip() != "":
+            cmd.extend([str(flag), str(val)])
 
 
 def build_server_command(
@@ -49,32 +59,20 @@ def build_server_command(
         "--port", str(port),
     ]
 
-    flag_map = [
-        ("ngl", "-ngl"),
-        ("ctx_size", "-c"),
-        ("flash_attn", "-fa"),
-        ("parallel", "-np"),
-        ("cache_type_k", "-ctk"),
-        ("cache_type_v", "-ctv"),
-        ("n_cpu_moe", "--n-cpu-moe"),
-        ("temp", "--temp"),
-        ("top_p", "--top-p"),
-        ("top_k", "--top-k"),
-        ("reasoning_budget", "--reasoning-budget"),
-        ("reasoning_budget_message", "--reasoning-budget-message"),
-    ]
-    for key, flag in flag_map:
-        val = params.get(key)
+    for spec in PARAM_SPECS:
+        val = params.get(spec.key)
         if val is not None and str(val).strip() != "":
-            cmd.extend([flag, str(val)])
+            cmd.extend([spec.flag, str(val)])
 
-    kwargs = params.get("chat_template_kwargs")
+    kwargs = normalize_chat_template_kwargs(params)
     if kwargs:
         kwargs_str = kwargs if isinstance(kwargs, str) else json.dumps(kwargs, ensure_ascii=False)
         cmd.extend(["--chat-template-kwargs", kwargs_str])
 
     extra_args = params.get("extra_args") or []
     cmd.extend(str(a) for a in extra_args)
+
+    _append_args_dict(cmd, params.get("args"))
 
     if mmproj_path:
         cmd.extend(["--mmproj", str(mmproj_path)])

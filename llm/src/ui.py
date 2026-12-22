@@ -1,22 +1,24 @@
 """Interactive ipywidgets configuration panel and main-thread Colab launcher."""
 
 import json
+import shlex
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import ipywidgets as widgets
 from IPython.display import clear_output, display
 
 from .downloader import download_model_assets, resolve_models_dir
-from .runtime import load_runtime_config
-from .secrets_helper import get_cloudflare_config, get_tailscale_authkey
-from .server import (
-    build_server_command,
-    cleanup_processes,
+from .models import (
+    PARAM_SPEC_MAP,
+    coerce_param_value,
+    get_ui_param_keys,
     load_models_config,
     merge_model_params,
-    start_llama_server,
 )
+from .runtime import load_runtime_config
+from .secrets_helper import get_cloudflare_config, get_tailscale_authkey
+from .server import build_server_command, cleanup_processes, start_llama_server
 from .tunnel import (
     start_tailscale_tunnel,
     start_tunnel,
@@ -25,8 +27,17 @@ from .tunnel import (
 )
 
 CUSTOM_OPTION = "自定义 URL (Custom)"
+REASONING_EFFORT_AUTO = "跟随预设"
 TUNNEL_TAILSCALE = "Tailscale (直连组网，无8分钟超时)"
 TUNNEL_CLOUDFLARE = "Cloudflare Tunnel (HTTP/2)"
+
+# Optional model-specific parameter keys rendered dynamically based on the selected model.
+MODEL_PARAM_KEYS: List[str] = [
+    "n_cpu_moe",
+    "reasoning_effort",
+    "reasoning_budget",
+    "presence_penalty",
+]
 
 
 def _print_flush(msg: str) -> None:
@@ -38,6 +49,73 @@ def get_selection_file(runtime_cfg: Optional[dict] = None) -> Path:
     cfg = runtime_cfg or load_runtime_config()
     runtime_dir = Path(cfg.get("storage", {}).get("runtime_dir", "/content/runtime"))
     return runtime_dir / "selected_run.json"
+
+
+def _create_param_widget(key: str) -> widgets.Widget:
+    """Create an ipywidgets control for a declarative parameter key."""
+    if key == "reasoning_effort":
+        return widgets.Dropdown(
+            options=[REASONING_EFFORT_AUTO, "off", "low", "medium", "high", "xhigh"],
+            value=REASONING_EFFORT_AUTO,
+            description="思考强度:",
+            layout=widgets.Layout(width="220px"),
+        )
+    spec = PARAM_SPEC_MAP[key]
+    return widgets.Text(
+        value="",
+        placeholder=spec.placeholder,
+        description=spec.label,
+        layout=widgets.Layout(width=spec.ui_width),
+    )
+
+
+def _read_param_widget_value(key: str, widget: widgets.Widget) -> Any:
+    """Read and coerce a widget value into its normalized JSON/override representation."""
+    if key == "reasoning_effort":
+        return None if widget.value == REASONING_EFFORT_AUTO else str(widget.value)
+    return coerce_param_value(key, widget.value)
+
+
+def _set_param_widget_value(key: str, widget: widgets.Widget, params: dict) -> None:
+    """Populate a widget value from merged model parameters."""
+    if key == "reasoning_effort":
+        kwargs = params.get("chat_template_kwargs")
+        effort_val = kwargs.get("reasoning_effort") if isinstance(kwargs, dict) else None
+        if params.get("reasoning") == "off":
+            widget.value = "off"
+        elif effort_val in widget.options:
+            widget.value = effort_val
+        else:
+            widget.value = REASONING_EFFORT_AUTO
+        return
+    val = params.get(key)
+    widget.value = "" if val is None else str(val)
+
+
+def _build_overrides(
+    raw_params: Dict[str, Any],
+    ctx_size: Any,
+    extra_args_str: str = "",
+) -> Dict[str, Any]:
+    """Build merge_model_params overrides from saved JSON or live UI values."""
+    overrides: Dict[str, Any] = {"ctx_size": int(ctx_size)}
+    for key in MODEL_PARAM_KEYS:
+        val = raw_params.get(key)
+        if val is None or (isinstance(val, str) and val.strip() == ""):
+            continue
+        if key == "reasoning_effort":
+            if val == "off":
+                overrides["reasoning"] = "off"
+            elif val != REASONING_EFFORT_AUTO:
+                overrides["reasoning"] = "auto"
+                overrides["chat_template_kwargs"] = {"reasoning_effort": val}
+        else:
+            overrides[key] = coerce_param_value(key, val)
+
+    extra_text = (extra_args_str or "").strip()
+    if extra_text:
+        overrides["extra_args"] = shlex.split(extra_text)
+    return overrides
 
 
 def render_config_ui() -> Dict[str, Any]:
@@ -77,9 +155,21 @@ def render_config_ui() -> Dict[str, Any]:
     custom_box = widgets.VBox([custom_model_url, custom_mmproj_url])
 
     ctx_input = widgets.IntText(value=32768, description="上下文 (-c):", layout=widgets.Layout(width="240px"))
-    moe_input = widgets.Text(value="", placeholder="留空表示不启用", description="CPU MoE:", layout=widgets.Layout(width="220px"))
-    budget_input = widgets.Text(value="", placeholder="-1不限/0关闭", description="思考预算:", layout=widgets.Layout(width="220px"))
-    port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="180px"))
+    port_input = widgets.IntText(value=default_port, description="端口:", layout=widgets.Layout(width="200px"))
+
+    param_widgets: Dict[str, widgets.Widget] = {
+        key: _create_param_widget(key) for key in MODEL_PARAM_KEYS
+    }
+    model_params_box = widgets.HBox(
+        list(param_widgets.values()),
+        layout=widgets.Layout(flex_flow="row wrap"),
+    )
+    extra_args_input = widgets.Text(
+        value="",
+        placeholder="可选: 覆盖 extra_args，如 --jinja --timeout 3600",
+        description="附加参数:",
+        layout=widgets.Layout(width="95%"),
+    )
     drive_checkbox = widgets.Checkbox(value=False, description="使用 Google Drive 缓存模型")
 
     tunnel_dropdown = widgets.Dropdown(
@@ -135,9 +225,9 @@ def render_config_ui() -> Dict[str, Any]:
         "custom_model_url": custom_model_url,
         "custom_mmproj_url": custom_mmproj_url,
         "ctx_input": ctx_input,
-        "moe_input": moe_input,
-        "budget_input": budget_input,
         "port_input": port_input,
+        "param_widgets": param_widgets,
+        "extra_args_input": extra_args_input,
         "drive_checkbox": drive_checkbox,
         "tunnel_dropdown": tunnel_dropdown,
         "ts_key_override": ts_key_override,
@@ -148,6 +238,7 @@ def render_config_ui() -> Dict[str, Any]:
     }
 
     selection_path = get_selection_file(runtime_cfg)
+    syncing_state = {"active": False}
 
     def _sync_tunnel_visibility() -> None:
         is_ts = tunnel_dropdown.value == TUNNEL_TAILSCALE
@@ -156,23 +247,27 @@ def render_config_ui() -> Dict[str, Any]:
 
     def _save_selection() -> None:
         choice = model_dropdown.value
-        moe_raw = moe_input.value.strip()
-        budget_raw = budget_input.value.strip()
         mode = "tailscale" if tunnel_dropdown.value == TUNNEL_TAILSCALE else "cloudflare"
-        payload = {
+        payload: Dict[str, Any] = {
             "model_name": choice,
             "is_custom": choice == CUSTOM_OPTION,
             "custom_model_url": custom_model_url.value.strip(),
             "custom_mmproj_url": custom_mmproj_url.value.strip(),
             "ctx_size": int(ctx_input.value),
-            "n_cpu_moe": int(moe_raw) if moe_raw else None,
-            "reasoning_budget": int(budget_raw) if budget_raw else None,
             "port": int(port_input.value),
+            "extra_args": extra_args_input.value.strip(),
             "use_google_drive": bool(drive_checkbox.value),
             "tunnel_mode": mode,
             "ts_hostname": ts_hostname.value.strip() or "colab-llm",
             "cf_domain_override": cf_domain_override.value.strip(),
         }
+        for key, widget in param_widgets.items():
+            # Only persist controls that are visible for the active model
+            if widget.layout.display != "none":
+                payload[key] = _read_param_widget_value(key, widget)
+            else:
+                payload[key] = None
+
         selection_path.parent.mkdir(parents=True, exist_ok=True)
         selection_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_html.value = (
@@ -181,28 +276,42 @@ def render_config_ui() -> Dict[str, Any]:
         )
 
     def _sync_fields_from_selection(*_args) -> None:
-        choice = model_dropdown.value
-        ui_state["selected_model"] = choice
-        is_custom = choice == CUSTOM_OPTION
-        custom_box.layout.display = "flex" if is_custom else "none"
+        syncing_state["active"] = True
+        try:
+            choice = model_dropdown.value
+            ui_state["selected_model"] = choice
+            is_custom = choice == CUSTOM_OPTION
+            custom_box.layout.display = "flex" if is_custom else "none"
 
-        params = merge_model_params(models_cfg, None if is_custom else choice)
-        ctx_input.value = int(params.get("ctx_size") or 32768)
-        moe_val = params.get("n_cpu_moe")
-        moe_input.value = "" if moe_val is None else str(moe_val)
-        budget_val = params.get("reasoning_budget")
-        budget_input.value = "" if budget_val is None else str(budget_val)
+            model_entry = None if is_custom else models_dict[choice]
+            params = merge_model_params(models_cfg, None if is_custom else choice)
+            ctx_input.value = int(params.get("ctx_size") or 32768)
+            extra_args_input.value = ""
 
-        if is_custom:
-            desc_html.value = "<i>自定义模式：请在下方填写 GGUF 下载地址。</i>"
-        else:
-            desc = models_dict[choice].get("description", "")
-            has_mmproj = "是" if models_dict[choice].get("mmproj_url") else "否"
-            desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
+            visible_keys = set(get_ui_param_keys(model_entry, params))
+            any_visible = False
+            for key, widget in param_widgets.items():
+                is_visible = key in visible_keys
+                widget.layout.display = "flex" if is_visible else "none"
+                if is_visible:
+                    any_visible = True
+                _set_param_widget_value(key, widget, params)
+            model_params_box.layout.display = "flex" if any_visible else "none"
+
+            if is_custom:
+                desc_html.value = "<i>自定义模式：请在下方填写 GGUF 下载地址。</i>"
+            else:
+                desc = params.get("description", "")
+                has_mmproj = "是" if params.get("mmproj_url") else "否"
+                desc_html.value = f"<b>说明:</b> {desc} &nbsp;|&nbsp; <b>多模态 (mmproj):</b> {has_mmproj}"
+        finally:
+            syncing_state["active"] = False
 
         _save_selection()
 
     def _on_param_change(*_args) -> None:
+        if syncing_state["active"]:
+            return
         _sync_tunnel_visibility()
         _save_selection()
 
@@ -211,9 +320,9 @@ def render_config_ui() -> Dict[str, Any]:
         custom_model_url,
         custom_mmproj_url,
         ctx_input,
-        moe_input,
-        budget_input,
         port_input,
+        *param_widgets.values(),
+        extra_args_input,
         drive_checkbox,
         tunnel_dropdown,
         ts_hostname,
@@ -231,7 +340,9 @@ def render_config_ui() -> Dict[str, Any]:
             sync_html,
             desc_html,
             custom_box,
-            widgets.HBox([ctx_input, moe_input, budget_input, port_input]),
+            widgets.HBox([ctx_input, port_input]),
+            model_params_box,
+            extra_args_input,
             drive_checkbox,
             tunnel_dropdown,
             ts_box,
@@ -306,11 +417,11 @@ def start_from_ui(
         _print_flush(f"[ui] 已加载配置文件: {selection_path}")
         choice = saved_cfg["model_name"]
         is_custom = bool(saved_cfg.get("is_custom", choice == CUSTOM_OPTION))
-        overrides = {
-            "ctx_size": int(saved_cfg.get("ctx_size", 32768)),
-            "n_cpu_moe": saved_cfg.get("n_cpu_moe"),
-            "reasoning_budget": saved_cfg.get("reasoning_budget"),
-        }
+        overrides = _build_overrides(
+            saved_cfg,
+            ctx_size=saved_cfg.get("ctx_size", 32768),
+            extra_args_str=saved_cfg.get("extra_args", ""),
+        )
         use_drive = bool(saved_cfg.get("use_google_drive", False))
         port = int(saved_cfg.get("port", 8188))
         domain_val = (saved_cfg.get("cf_domain_override") or "").strip() or None
@@ -319,13 +430,16 @@ def start_from_ui(
     elif ui_state is not None:
         choice = ui_state["model_dropdown"].value or ui_state.get("selected_model")
         is_custom = choice == CUSTOM_OPTION
-        moe_raw = ui_state["moe_input"].value.strip()
-        budget_raw = ui_state["budget_input"].value.strip()
-        overrides = {
-            "ctx_size": int(ui_state["ctx_input"].value),
-            "n_cpu_moe": int(moe_raw) if moe_raw else None,
-            "reasoning_budget": int(budget_raw) if budget_raw else None,
+        live_params = {
+            key: _read_param_widget_value(key, widget)
+            for key, widget in ui_state["param_widgets"].items()
+            if widget.layout.display != "none"
         }
+        overrides = _build_overrides(
+            live_params,
+            ctx_size=ui_state["ctx_input"].value,
+            extra_args_str=ui_state["extra_args_input"].value,
+        )
         use_drive = bool(ui_state["drive_checkbox"].value)
         port = int(ui_state["port_input"].value)
         domain_val = ui_state["cf_domain_override"].value.strip() or None
