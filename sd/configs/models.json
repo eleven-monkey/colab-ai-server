@@ -45,6 +45,30 @@
         "--backend": "cuda0",
         "--params-backend": "disk"
       }
+    },
+    "Qwen-Image-2.1-Turbo-Uncensored": {
+      "description": "Qwen-Image-2.1-Turbo + 未审查 Qwen3-VL-8B 文本编码器（默认 --backend cuda0 --params-backend disk 适配 Colab Free；Kaggle 可加 --params-backend cuda0 全进显存）",
+      "diffusion_model_url": "https://huggingface.co/AtomicChat/Qwen-Image-2.1-Turbo-GGUF/resolve/main/Qwen-Image-2.1-Turbo-AD-Q4_K.gguf",
+      "llm_url": "https://huggingface.co/AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF/resolve/main/Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf",
+      "llm_vision_url": "https://huggingface.co/AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF/resolve/main/mmproj-Qwen-Image-2.1-Turbo-Uncensored-F16.gguf",
+      "vae_url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors",
+      "tokenizer_url": "",
+      "diffusion_model_filename": "Qwen-Image-2.1-Turbo-AD-Q4_K.gguf",
+      "llm_filename": "Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf",
+      "llm_vision_filename": "mmproj-Qwen-Image-2.1-Turbo-Uncensored-F16.gguf",
+      "vae_filename": "qwen_image_2.1_vae_bf16.safetensors",
+      "steps": 8,
+      "cfg_scale": 1.0,
+      "width": 1024,
+      "height": 1024,
+      "size_multiple": 16,
+      "sampling_method": "euler",
+      "sigmas": "1.0,0.978453,0.95418,0.926626,0.89508,0.845148,0.704534,0.414568,0.0",
+      "backend": "cuda0",
+      "params_backend": "disk",
+      "args": {
+        "--diffusion-fa": true
+      }
     }
   }
 }

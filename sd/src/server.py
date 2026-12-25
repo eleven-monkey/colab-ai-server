@@ -55,6 +55,8 @@ def build_server_command(
     ]
     if assets.get("llm_path"):
         cmd.extend(["--llm", str(assets["llm_path"])])
+    if assets.get("llm_vision_path"):
+        cmd.extend(["--llm_vision", str(assets["llm_vision_path"])])
     if assets.get("vae_path"):
         cmd.extend(["--vae", str(assets["vae_path"])])
     if assets.get("tokenizer_path"):

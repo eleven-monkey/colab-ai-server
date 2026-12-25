@@ -65,6 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", "-m", type=str, default=None, help="预设模型名称或编号（如 0 或 MOSS-Image-SFT-UD-Q4_K_XL）")
     parser.add_argument("--diffusion-url", type=str, default=None, help="自定义扩散模型 GGUF 下载地址")
     parser.add_argument("--llm-url", type=str, default=None, help="自定义文本编码器 (--llm) 下载地址")
+    parser.add_argument("--llm-vision-url", type=str, default=None, help="自定义视觉投影 mmproj (--llm_vision) 下载地址")
     parser.add_argument("--vae-url", type=str, default=None, help="自定义 VAE 下载地址")
     parser.add_argument("--tokenizer-url", type=str, default=None, help="自定义外部 Tokenizer 下载地址")
 
@@ -156,6 +157,7 @@ def main(argv: Optional[list] = None) -> int:
     for field_name, arg_val in (
         ("diffusion_model_url", args.diffusion_url),
         ("llm_url", args.llm_url),
+        ("llm_vision_url", args.llm_vision_url),
         ("vae_url", args.vae_url),
         ("tokenizer_url", args.tokenizer_url),
     ):

@@ -11,6 +11,7 @@ Features:
 
 import argparse
 import asyncio
+import base64
 import json
 import os
 import re
@@ -23,9 +24,10 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 LogFn = Callable[[str], None]
+MAX_REF_IMAGES = 10
 
 # Matches typical stable-diffusion.cpp step progress lines, e.g.:
 #   "| 3/8 - 1.25s/it" or "step 3/8" or "3/8 ["
@@ -106,6 +108,129 @@ def _call_sd_server(
         raise RuntimeError(f"sd-server HTTP {exc.code}: {detail}") from exc
 
 
+def _decode_image_input(raw_img: str, idx: int) -> Tuple[bytes, str, str]:
+    """Decode a data URL or raw base64 string into (bytes, filename, mime_type)."""
+    text = (raw_img or "").strip()
+    mime = "image/png"
+    ext = "png"
+    if text.startswith("data:") and "," in text:
+        header, b64_part = text.split(",", 1)
+        m = re.match(r"data:([^;]+)", header)
+        if m:
+            mime = m.group(1).strip().lower()
+            if "jpeg" in mime or "jpg" in mime:
+                ext = "jpg"
+            elif "webp" in mime:
+                ext = "webp"
+    else:
+        b64_part = text
+    data = base64.b64decode(b64_part)
+    return data, f"ref_{idx + 1}.{ext}", mime
+
+
+def _encode_multipart_form(
+    fields: List[Tuple[str, str]],
+    files: List[Tuple[str, str, str, bytes]],
+) -> Tuple[bytes, str]:
+    """Encode multipart/form-data body using only Python stdlib."""
+    boundary = f"----sdcpp-{uuid.uuid4().hex}"
+    chunks: List[bytes] = []
+    for name, value in fields:
+        chunks.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{value}\r\n"
+            ).encode("utf-8")
+        )
+    for field_name, filename, content_type, data in files:
+        chunks.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{field_name}"; filename="{filename}"\r\n'
+                f"Content-Type: {content_type}\r\n\r\n"
+            ).encode("utf-8")
+        )
+        chunks.append(data)
+        chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+
+
+def _build_sd_edit_multipart(req_data: Dict[str, Any]) -> Tuple[bytes, str, int]:
+    """Build multipart/form-data payload for sd-server POST /v1/images/edits."""
+    images = req_data.get("images") or []
+    if not isinstance(images, list) or len(images) == 0:
+        raise ValueError("请至少提供 1 张参考图 (images)。")
+    if len(images) > MAX_REF_IMAGES:
+        raise ValueError(f"最多支持 {MAX_REF_IMAGES} 张参考图，当前收到 {len(images)} 张。")
+
+    mult = int(req_data.get("size_multiple") or 16)
+    size_str = ""
+    if "size" in req_data and isinstance(req_data["size"], str) and "x" in req_data["size"]:
+        size_str = req_data["size"]
+    elif req_data.get("width") and req_data.get("height"):
+        w = _round_to_multiple(int(req_data["width"]), mult)
+        h = _round_to_multiple(int(req_data["height"]), mult)
+        size_str = f"{w}x{h}"
+
+    steps = int(req_data.get("steps", 8))
+    cfg_scale = float(req_data.get("cfg_scale", 1.0))
+    seed = int(req_data.get("seed", -1))
+    negative_prompt = str(req_data.get("negative_prompt") or "")
+
+    extra_args: Dict[str, Any] = {
+        "sample_steps": steps,
+        "cfg_scale": cfg_scale,
+        "seed": seed,
+    }
+    if negative_prompt:
+        extra_args["negative_prompt"] = negative_prompt
+    if req_data.get("sampling_method"):
+        extra_args["sampling_method"] = req_data["sampling_method"]
+
+    # sd-server reads prompt + sd_cpp_extra_args (or top-level JSON prompt trailer) + image[]
+    fields: List[Tuple[str, str]] = [
+        ("prompt", str(req_data.get("prompt") or "")),
+        ("n", str(int(req_data.get("n", 1)))),
+        ("output_format", "png"),
+        ("response_format", "b64_json"),
+        ("sd_cpp_extra_args", json.dumps(extra_args, ensure_ascii=False)),
+    ]
+    if size_str:
+        fields.append(("size", size_str))
+
+    files: List[Tuple[str, str, str, bytes]] = []
+    for idx, raw_img in enumerate(images):
+        img_bytes, filename, mime = _decode_image_input(str(raw_img), idx)
+        files.append(("image[]", filename, mime, img_bytes))
+
+    body_bytes, content_type = _encode_multipart_form(fields, files)
+    return body_bytes, content_type, steps
+
+
+def _call_sd_edits(
+    backend_url: str,
+    body_bytes: bytes,
+    content_type: str,
+    timeout: int = 1800,
+) -> Dict[str, Any]:
+    """Send multipart/form-data HTTP POST to local sd-server /v1/images/edits."""
+    req = urllib.request.Request(
+        f"{backend_url.rstrip('/')}/v1/images/edits",
+        data=body_bytes,
+        headers={"Content-Type": content_type},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="ignore")
+        raise RuntimeError(f"sd-server HTTP {exc.code}: {detail}") from exc
+
+
 def create_app(
     backend_host: str = "127.0.0.1",
     backend_port: int = 1234,
@@ -132,6 +257,18 @@ def create_app(
         sampling_method: Optional[str] = None
         size_multiple: int = 16
 
+    class EditRequest(BaseModel):
+        prompt: str
+        images: List[str]
+        negative_prompt: str = ""
+        width: Optional[int] = 1024
+        height: Optional[int] = 1024
+        steps: int = 8
+        cfg_scale: float = 1.0
+        seed: int = -1
+        sampling_method: Optional[str] = None
+        size_multiple: int = 16
+
     backend_url = f"http://{backend_host}:{backend_port}"
     log_path = Path(sd_log_path)
     tasks: Dict[str, Dict[str, Any]] = {}
@@ -147,7 +284,7 @@ def create_app(
         allow_headers=["*"],
     )
 
-    def _run_task(task_id: str, payload: Dict[str, Any]) -> None:
+    def _run_callable_task(task_id: str, total_steps: int, fn: Callable[[], Dict[str, Any]]) -> None:
         log_offset = log_path.stat().st_size if log_path.exists() else 0
         with tasks_lock:
             tasks[task_id]["log_offset"] = log_offset
@@ -166,10 +303,9 @@ def create_app(
                     }
                 )
             try:
-                data = _call_sd_server(backend_url, payload, timeout=generation_timeout)
+                data = fn()
                 b64_img = data["data"][0]["b64_json"]
                 elapsed = round(time.time() - started_at, 2)
-                total_steps = int(payload.get("steps", 8))
                 with tasks_lock:
                     tasks[task_id].update(
                         {
@@ -193,6 +329,13 @@ def create_app(
                             "message": f"失败: {exc}",
                         }
                     )
+
+    def _run_task(task_id: str, payload: Dict[str, Any]) -> None:
+        _run_callable_task(
+            task_id,
+            int(payload.get("steps", 8)),
+            lambda: _call_sd_server(backend_url, payload, timeout=generation_timeout),
+        )
 
     def _snapshot_task(task_id: str) -> Dict[str, Any]:
         with tasks_lock:
@@ -224,6 +367,8 @@ def create_app(
             "backend": backend_url,
             "model": model_name,
             "heartbeat_interval": heartbeat_interval,
+            "supports_edit": True,
+            "max_ref_images": MAX_REF_IMAGES,
             "defaults": defaults or {},
             "active_tasks": sum(1 for t in tasks.values() if t.get("status") in ("queued", "processing")),
         }
@@ -246,6 +391,36 @@ def create_app(
         thread = threading.Thread(target=_run_task, args=(task_id, payload), daemon=True)
         thread.start()
         return {"task_id": task_id, "status": "processing", "total_steps": payload["steps"]}
+
+    @app.post("/tasks/edit")
+    def create_edit_task(req: EditRequest) -> Dict[str, Any]:
+        try:
+            body_bytes, content_type, total_steps = _build_sd_edit_multipart(req.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        task_id = str(uuid.uuid4())
+        with tasks_lock:
+            tasks[task_id] = {
+                "task_id": task_id,
+                "status": "queued",
+                "step": 0,
+                "total_steps": total_steps,
+                "progress": 0.0,
+                "elapsed_seconds": 0.0,
+                "message": f"编辑任务已提交（{len(req.images)} 张参考图），等待处理...",
+                "created_at": time.time(),
+            }
+        thread = threading.Thread(
+            target=_run_callable_task,
+            args=(
+                task_id,
+                total_steps,
+                lambda: _call_sd_edits(backend_url, body_bytes, content_type, timeout=generation_timeout),
+            ),
+            daemon=True,
+        )
+        thread.start()
+        return {"task_id": task_id, "status": "processing", "total_steps": total_steps, "ref_count": len(req.images)}
 
     @app.get("/tasks/{task_id}")
     def get_task_status(task_id: str) -> Dict[str, Any]:
@@ -289,13 +464,27 @@ def create_app(
         seconds while sd-server generates, preventing Cloudflare 524 idle timeouts.
         """
         payload = _build_sd_payload(body)
+        return _stream_keepalive_call(lambda: _call_sd_server(backend_url, payload, timeout=generation_timeout))
+
+    @app.post("/v1/images/edits")
+    async def openai_images_edits(body: Dict[str, Any]):
+        """Image edit / multi-reference endpoint (JSON body with `images[]`) with keepalive heartbeat."""
+        try:
+            body_bytes, content_type, _ = _build_sd_edit_multipart(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _stream_keepalive_call(
+            lambda: _call_sd_edits(backend_url, body_bytes, content_type, timeout=generation_timeout)
+        )
+
+    def _stream_keepalive_call(fn: Callable[[], Dict[str, Any]]):
         result_box: Dict[str, Any] = {}
         done_event = threading.Event()
 
         def worker() -> None:
             try:
                 with gen_lock:
-                    result_box["data"] = _call_sd_server(backend_url, payload, timeout=generation_timeout)
+                    result_box["data"] = fn()
             except Exception as exc:
                 result_box["error"] = str(exc)
             finally:
@@ -304,7 +493,6 @@ def create_app(
         threading.Thread(target=worker, daemon=True).start()
 
         async def stream_json():
-            # Immediately flush one newline byte so Cloudflare sees response headers & body start.
             yield b"\n"
             while not done_event.is_set():
                 await asyncio.sleep(max(1, heartbeat_interval))

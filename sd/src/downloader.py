@@ -111,6 +111,7 @@ def download_sd_assets(
     components = [
         ("diffusion_model", "diffusion_models", "diffusion_model_url", "diffusion_model_filename", True),
         ("llm", "text_encoders", "llm_url", "llm_filename", False),
+        ("llm_vision", "text_encoders", "llm_vision_url", "llm_vision_filename", False),
         ("vae", "vae", "vae_url", "vae_filename", False),
         ("tokenizer", "tokenizers", "tokenizer_url", "tokenizer_filename", False),
     ]

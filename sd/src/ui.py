@@ -74,6 +74,12 @@ def render_config_ui() -> Dict[str, Any]:
         description="文本编码器:",
         layout=widgets.Layout(width="95%"),
     )
+    custom_llm_vision_url = widgets.Text(
+        value="",
+        placeholder="可选: https://huggingface.co/.../mmproj.gguf (图片编辑/多图参考)",
+        description="视觉投影:",
+        layout=widgets.Layout(width="95%"),
+    )
     custom_vae_url = widgets.Text(
         value="",
         placeholder="可选: https://huggingface.co/.../vae.safetensors",
@@ -86,13 +92,17 @@ def render_config_ui() -> Dict[str, Any]:
         description="Tokenizer:",
         layout=widgets.Layout(width="95%"),
     )
-    custom_box = widgets.VBox([custom_diffusion_url, custom_llm_url, custom_vae_url, custom_tokenizer_url])
+    custom_box = widgets.VBox([custom_diffusion_url, custom_llm_url, custom_llm_vision_url, custom_vae_url, custom_tokenizer_url])
 
     steps_input = widgets.IntText(value=8, description="默认步数:", layout=widgets.Layout(width="200px"))
     cfg_input = widgets.FloatText(value=3.0, description="默认 CFG:", layout=widgets.Layout(width="200px"))
     port_input = widgets.IntText(value=default_port, description="对外端口:", layout=widgets.Layout(width="200px"))
     hb_input = widgets.IntText(value=default_hb, description="心跳(秒):", layout=widgets.Layout(width="200px"))
     gateway_checkbox = widgets.Checkbox(value=True, description="启用心跳中继网关（支持 /tasks 异步轮询与 /v1 心跳）")
+    disk_params_checkbox = widgets.Checkbox(
+        value=True,
+        description="低显存按需从磁盘加载权重 (--params-backend disk，Colab Free 推荐)",
+    )
     drive_checkbox = widgets.Checkbox(value=False, description="使用 Google Drive 缓存模型")
 
     extra_args_input = widgets.Text(
@@ -154,6 +164,7 @@ def render_config_ui() -> Dict[str, Any]:
         "model_dropdown": model_dropdown,
         "custom_diffusion_url": custom_diffusion_url,
         "custom_llm_url": custom_llm_url,
+        "custom_llm_vision_url": custom_llm_vision_url,
         "custom_vae_url": custom_vae_url,
         "custom_tokenizer_url": custom_tokenizer_url,
         "steps_input": steps_input,
@@ -161,6 +172,7 @@ def render_config_ui() -> Dict[str, Any]:
         "port_input": port_input,
         "hb_input": hb_input,
         "gateway_checkbox": gateway_checkbox,
+        "disk_params_checkbox": disk_params_checkbox,
         "drive_checkbox": drive_checkbox,
         "extra_args_input": extra_args_input,
         "tunnel_dropdown": tunnel_dropdown,
@@ -191,6 +203,7 @@ def render_config_ui() -> Dict[str, Any]:
             "port": int(port_input.value),
             "heartbeat_interval": int(hb_input.value),
             "use_gateway": bool(gateway_checkbox.value),
+            "disk_params": bool(disk_params_checkbox.value),
             "use_drive": bool(drive_checkbox.value),
             "extra_args": extra_args_input.value,
             "tunnel_mode": mode,
@@ -198,6 +211,7 @@ def render_config_ui() -> Dict[str, Any]:
             "ts_hostname": ts_hostname.value,
             "custom_diffusion_url": custom_diffusion_url.value,
             "custom_llm_url": custom_llm_url.value,
+            "custom_llm_vision_url": custom_llm_vision_url.value,
             "custom_vae_url": custom_vae_url.value,
             "custom_tokenizer_url": custom_tokenizer_url.value,
         }
@@ -219,6 +233,10 @@ def render_config_ui() -> Dict[str, Any]:
             try:
                 steps_input.value = int(params.get("steps", 8))
                 cfg_input.value = float(params.get("cfg_scale", 1.0))
+                disk_params_checkbox.value = (
+                    params.get("params_backend") == "disk"
+                    or (params.get("args") or {}).get("--params-backend") == "disk"
+                )
             finally:
                 syncing["active"] = False
         _save_selection()
@@ -239,6 +257,7 @@ def render_config_ui() -> Dict[str, Any]:
         port_input,
         hb_input,
         gateway_checkbox,
+        disk_params_checkbox,
         drive_checkbox,
         extra_args_input,
         tunnel_dropdown,
@@ -246,6 +265,7 @@ def render_config_ui() -> Dict[str, Any]:
         ts_hostname,
         custom_diffusion_url,
         custom_llm_url,
+        custom_llm_vision_url,
         custom_vae_url,
         custom_tokenizer_url,
     ):
@@ -263,6 +283,7 @@ def render_config_ui() -> Dict[str, Any]:
             custom_box,
             widgets.HBox([steps_input, cfg_input, port_input, hb_input], layout=widgets.Layout(flex_flow="row wrap")),
             gateway_checkbox,
+            disk_params_checkbox,
             drive_checkbox,
             extra_args_input,
             tunnel_dropdown,
@@ -320,6 +341,10 @@ def start_from_ui(
             or (ui_state["custom_diffusion_url"].value if ui_state else "")
         )
         overrides["llm_url"] = saved.get("custom_llm_url") or (ui_state["custom_llm_url"].value if ui_state else "")
+        overrides["llm_vision_url"] = (
+            saved.get("custom_llm_vision_url")
+            or (ui_state["custom_llm_vision_url"].value if ui_state else "")
+        )
         overrides["vae_url"] = saved.get("custom_vae_url") or (ui_state["custom_vae_url"].value if ui_state else "")
         overrides["tokenizer_url"] = (
             saved.get("custom_tokenizer_url")
@@ -330,6 +355,21 @@ def start_from_ui(
         model_name = choice
 
     params = merge_model_params(models_cfg, model_name, overrides=overrides)
+    if "disk_params" in saved:
+        use_disk = bool(saved["disk_params"])
+    elif ui_state and ui_state.get("disk_params_checkbox") is not None:
+        use_disk = bool(ui_state["disk_params_checkbox"].value)
+    else:
+        use_disk = None
+    if use_disk is True:
+        params["params_backend"] = "disk"
+        if isinstance(params.get("args"), dict):
+            params["args"].pop("--params-backend", None)
+    elif use_disk is False:
+        if params.get("params_backend") == "disk":
+            params.pop("params_backend", None)
+        if isinstance(params.get("args"), dict) and params["args"].get("--params-backend") == "disk":
+            params["args"].pop("--params-backend", None)
     use_drive = bool(saved.get("use_drive", ui_state["drive_checkbox"].value if ui_state else False))
     use_gateway = bool(saved.get("use_gateway", ui_state["gateway_checkbox"].value if ui_state else True))
     public_port = int(saved.get("port", ui_state["port_input"].value if ui_state else server_cfg.get("port", 8188)))

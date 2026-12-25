@@ -308,6 +308,107 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 4px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .tab-btn:hover:not(.active) {
+      color: var(--text);
+      background: #252b3b;
+    }
+
+    .upload-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 10px;
+      padding: 14px 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      background: #12151e;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .upload-zone:hover,
+    .upload-zone.dragover {
+      border-color: var(--accent);
+      background: #171d2c;
+      color: var(--text);
+    }
+    .ref-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .ref-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .ref-thumb {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0b0d13;
+    }
+    .ref-thumb img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      display: block;
+    }
+    .ref-badge {
+      position: absolute;
+      left: 3px;
+      bottom: 3px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .ref-remove {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border-radius: 50%;
+      border: none;
+      background: rgba(0, 0, 0, 0.75);
+      color: #fff;
+      font-size: 12px;
+      line-height: 18px;
+      text-align: center;
+    }
+    .ref-remove:hover {
+      background: var(--err);
+    }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -330,18 +431,33 @@
   <main>
     <!-- 左侧参数控制面板 -->
     <section class="card">
-      <h2 class="section-title">生成参数</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" id="tabTxt2Img" class="tab-btn active" role="tab">文生图</button>
+        <button type="button" id="tabEditImg" class="tab-btn" role="tab">图片编辑 / 多图合成</button>
+      </div>
+
+      <div id="refImagesPanel" class="field hidden">
+        <div class="ref-header">
+          <label style="margin:0;">参考图（最多 <span id="maxRefCount">10</span> 张：<span id="refCount">0</span>/10）</label>
+          <button type="button" id="clearRefsBtn" class="chip" disabled>清空</button>
+        </div>
+        <div id="uploadZone" class="upload-zone">
+          点击选择、拖拽图片到这里，或直接 Ctrl+V 粘贴图片
+          <input id="refFileInput" type="file" accept="image/*" multiple class="hidden" />
+        </div>
+        <div id="refGrid" class="ref-grid"></div>
+      </div>
 
       <div class="field">
         <label for="apiMode">接口模式</label>
         <select id="apiMode">
           <option value="async">异步轮询 + 降噪步数 (/tasks，推荐 Cloudflare)</option>
-          <option value="openai">OpenAI 兼容 + 心跳保活 (/v1/images/generations)</option>
+          <option value="openai">OpenAI 兼容 + 心跳保活 (/v1/images/*)</option>
         </select>
       </div>
 
       <div class="field">
-        <label for="prompt">正向提示词（支持普通文本或 JSON 布局提示词）</label>
+        <label id="promptLabel" for="prompt">正向提示词（支持普通文本或 JSON 布局提示词）</label>
         <textarea id="prompt" placeholder="描述你想生成的画面，或粘贴 MOSS-Image JSON 提示词..."></textarea>
       </div>
 
@@ -444,7 +560,21 @@
       copyPromptBtn: document.getElementById("copyPromptBtn"),
       imageInfo: document.getElementById("imageInfo"),
       historyGrid: document.getElementById("historyGrid"),
+      tabTxt2Img: document.getElementById("tabTxt2Img"),
+      tabEditImg: document.getElementById("tabEditImg"),
+      refImagesPanel: document.getElementById("refImagesPanel"),
+      uploadZone: document.getElementById("uploadZone"),
+      refFileInput: document.getElementById("refFileInput"),
+      refGrid: document.getElementById("refGrid"),
+      refCount: document.getElementById("refCount"),
+      maxRefCount: document.getElementById("maxRefCount"),
+      clearRefsBtn: document.getElementById("clearRefsBtn"),
+      promptLabel: document.getElementById("promptLabel"),
     };
+
+    let currentTab = "txt2img"; // "txt2img" | "edit"
+    let maxRefImages = 10;
+    const refImages = []; // Array<{ dataUrl: string, name: string }>
 
     let currentImageDataUrl = "";
     let currentPromptUsed = "";
@@ -550,6 +680,68 @@
       }
     }
 
+    function switchTab(tab) {
+      currentTab = tab === "edit" ? "edit" : "txt2img";
+      const isEdit = currentTab === "edit";
+      els.tabTxt2Img.classList.toggle("active", !isEdit);
+      els.tabEditImg.classList.toggle("active", isEdit);
+      els.refImagesPanel.classList.toggle("hidden", !isEdit);
+      els.promptLabel.textContent = isEdit
+        ? "编辑指令 / 多图合成提示词（如：把图1的人物放到图2的背景中）"
+        : "正向提示词（支持普通文本或 JSON 布局提示词）";
+      els.prompt.placeholder = isEdit
+        ? "例如：把图1中的人物放到图2的咖啡馆场景里，保持服装和面部特征一致..."
+        : "描述你想生成的画面，或粘贴 MOSS-Image JSON 提示词...";
+      els.generateBtn.textContent = isEdit ? "开始编辑 / 合成图片" : "开始生成图片";
+    }
+
+    function renderRefImages() {
+      els.refCount.textContent = String(refImages.length);
+      els.maxRefCount.textContent = String(maxRefImages);
+      els.clearRefsBtn.disabled = refImages.length === 0;
+      els.refGrid.innerHTML = "";
+      refImages.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "ref-thumb";
+        card.title = item.name || `图${idx + 1}`;
+        card.innerHTML = `
+          <img src="${item.dataUrl}" alt="ref-${idx + 1}" />
+          <span class="ref-badge">图${idx + 1}</span>
+          <button type="button" class="ref-remove" title="移除">×</button>
+        `;
+        card.querySelector(".ref-remove").addEventListener("click", (e) => {
+          e.stopPropagation();
+          refImages.splice(idx, 1);
+          renderRefImages();
+        });
+        els.refGrid.appendChild(card);
+      });
+    }
+
+    function addRefFiles(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.type && f.type.startsWith("image/"));
+      if (!files.length) return;
+      const remain = maxRefImages - refImages.length;
+      if (remain <= 0) {
+        setStatus(`最多支持 ${maxRefImages} 张参考图。`, "err");
+        return;
+      }
+      const picked = files.slice(0, remain);
+      if (files.length > remain) {
+        setStatus(`已超出上限，仅添加了前 ${remain} 张参考图（最多 ${maxRefImages} 张）。`, "err");
+      }
+      picked.forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string" && refImages.length < maxRefImages) {
+            refImages.push({ dataUrl: reader.result, name: file.name });
+            renderRefImages();
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
     async function checkHealth() {
       const base = normalizeBaseUrl(els.apiBaseUrl.value);
       if (!base) {
@@ -574,6 +766,10 @@
           if (data.defaults.size_multiple) sizeMultiple = data.defaults.size_multiple;
           saveSettings();
         }
+        if (data.max_ref_images) {
+          maxRefImages = data.max_ref_images;
+          renderRefImages();
+        }
         setStatus(`连接成功！当前模型: ${modelLabel}（心跳间隔 ${data.heartbeat_interval || "-"}s）`, "ok", 100);
       } catch (err) {
         els.statusDot.className = "brand-dot error";
@@ -584,9 +780,10 @@
       }
     }
 
-    async function generateAsync(base, params) {
-      setStatus("正在提交异步任务 (/tasks)...", "", 5, true);
-      const createResp = await fetch(`${base}/tasks`, {
+    async function generateAsync(base, params, isEdit = false) {
+      const endpoint = isEdit ? "/tasks/edit" : "/tasks";
+      setStatus(`正在提交异步${isEdit ? "编辑" : ""}任务 (${endpoint})...`, "", 5, true);
+      const createResp = await fetch(`${base}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
@@ -619,22 +816,28 @@
       }
     }
 
-    async function generateOpenAI(base, params) {
-      setStatus("已发送 /v1/images/generations（等待心跳保活响应）...", "", 10, true);
+    async function generateOpenAI(base, params, isEdit = false) {
+      const endpoint = isEdit ? "/v1/images/edits" : "/v1/images/generations";
+      setStatus(`已发送 ${endpoint}（等待心跳保活响应）...`, "", 10, true);
       const startedAt = Date.now();
-      const resp = await fetch(`${base}/v1/images/generations`, {
+      const bodyPayload = {
+        prompt: params.prompt,
+        negative_prompt: params.negative_prompt,
+        n: 1,
+        size: `${params.width}x${params.height}`,
+        steps: params.steps,
+        cfg_scale: params.cfg_scale,
+        seed: params.seed,
+        response_format: "b64_json",
+      };
+      if (isEdit) {
+        bodyPayload.images = params.images;
+        bodyPayload.size_multiple = params.size_multiple;
+      }
+      const resp = await fetch(`${base}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: params.prompt,
-          negative_prompt: params.negative_prompt,
-          n: 1,
-          size: `${params.width}x${params.height}`,
-          steps: params.steps,
-          cfg_scale: params.cfg_scale,
-          seed: params.seed,
-          response_format: "b64_json",
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
@@ -661,6 +864,12 @@
         return;
       }
 
+      const isEdit = currentTab === "edit";
+      if (isEdit && refImages.length === 0) {
+        setStatus("请先上传至少 1 张参考图。", "err", 0);
+        return;
+      }
+
       const w = roundToMultiple(els.width.value, sizeMultiple);
       const h = roundToMultiple(els.height.value, sizeMultiple);
       els.width.value = w;
@@ -677,17 +886,21 @@
         seed: parseInt(els.seed.value, 10) || -1,
         size_multiple: sizeMultiple,
       };
+      if (isEdit) {
+        params.images = refImages.map((r) => r.dataUrl);
+      }
 
       isGenerating = true;
       els.generateBtn.disabled = true;
-      els.generateBtn.textContent = "生成中...";
+      els.generateBtn.textContent = isEdit ? "编辑/合成中..." : "生成中...";
       startTimer();
 
       try {
         const res = els.apiMode.value === "async"
-          ? await generateAsync(base, params)
-          : await generateOpenAI(base, params);
-        const meta = `${w}×${h} · ${params.steps}步 · CFG ${params.cfg_scale} · ${res.elapsed || "-"}s`;
+          ? await generateAsync(base, params, isEdit)
+          : await generateOpenAI(base, params, isEdit);
+        const tag = isEdit ? `编辑(${refImages.length}图) · ` : "";
+        const meta = `${tag}${w}×${h} · ${params.steps}步 · CFG ${params.cfg_scale} · ${res.elapsed || "-"}s`;
         showImage(res.b64, meta, promptText);
         addToHistory({
           b64: res.b64,
@@ -705,7 +918,7 @@
         stopTimer();
         isGenerating = false;
         els.generateBtn.disabled = false;
-        els.generateBtn.textContent = "开始生成图片";
+        els.generateBtn.textContent = currentTab === "edit" ? "开始编辑 / 合成图片" : "开始生成图片";
       }
     }
 
@@ -716,6 +929,34 @@
         els.height.value = h;
         saveSettings();
       });
+    });
+
+    els.tabTxt2Img.addEventListener("click", () => switchTab("txt2img"));
+    els.tabEditImg.addEventListener("click", () => switchTab("edit"));
+    els.uploadZone.addEventListener("click", () => els.refFileInput.click());
+    els.refFileInput.addEventListener("change", (e) => {
+      addRefFiles(e.target.files);
+      e.target.value = "";
+    });
+    els.uploadZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.uploadZone.classList.add("dragover");
+    });
+    els.uploadZone.addEventListener("dragleave", () => els.uploadZone.classList.remove("dragover"));
+    els.uploadZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.uploadZone.classList.remove("dragover");
+      addRefFiles(e.dataTransfer.files);
+    });
+    document.addEventListener("paste", (e) => {
+      if (currentTab !== "edit") return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const files = items.filter((it) => it.type.startsWith("image/")).map((it) => it.getAsFile()).filter(Boolean);
+      if (files.length) addRefFiles(files);
+    });
+    els.clearRefsBtn.addEventListener("click", () => {
+      refImages.length = 0;
+      renderRefImages();
     });
 
     els.checkHealthBtn.addEventListener("click", checkHealth);

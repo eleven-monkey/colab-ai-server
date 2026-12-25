@@ -53,6 +53,15 @@ PARAM_SPECS: Tuple[ParamSpec, ...] = (
         help_text="覆盖采样方法 (--sampling-method)",
     ),
     ParamSpec(
+        key="sigmas",
+        flag="--sigmas",
+        value_type="str",
+        label="Sigmas 调度:",
+        placeholder="逗号分隔，如 1.0,0.97,...,0.0",
+        cli_flags=("--sigmas",),
+        help_text="覆盖自定义 sigma 调度表 (--sigmas)",
+    ),
+    ParamSpec(
         key="rng",
         flag="--rng",
         value_type="str",
